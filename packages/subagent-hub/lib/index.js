@@ -13,8 +13,7 @@
 // allowlists (see `loader/volatile-update` below).
 import { dispatchProjection } from './dispatch-history.js'
 import { activityProjection } from './activity.js'
-import { load } from 'js-yaml'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { AGENT_PRESET_PREFIX, buildCatalog } from './catalog.js'
@@ -25,7 +24,7 @@ import { MODEL_SETTINGS_ID, modelSettingsFor, officialSettingsPlan, teamRoleEntr
 import { syncOfficialMirror } from './mirror.js'
 import { parseBrokenPresetRows } from './preset-migration.js'
 import { backupProfilePatch, createBaselineStore, createResolveSpec } from './sidecar.js'
-import { SESSION_POLICY_KEY, compareLayers, presetRouteProblems, routePairs, sessionPolicyNotice } from './policy.js'
+import { compareLayers, presetRouteProblems, routePairs, sessionPolicyNotice } from './policy.js'
 import { configurationPreset } from './configuration.js'
 import { installTeamRouting } from './team-routing.js'
 
@@ -147,9 +146,6 @@ export default class SubagentHub extends Service {
       text: context => this.sectionText(context.scope),
     }))
     this.disposers.push(this.ctx.inject(['sessionProjections'], scope => this.registerProjections(scope.sessionProjections)))
-    // The official runtime captures a Session's model allowlist at start and never refreshes it,
-    // so a live configuration edit cannot reach an open Session. Say that in the runtime context
-    // instead of letting the model discover it through an opaque native rejection.
     this.disposers.push(this.ctx.systemPrompt.context({
       name: `${PACKAGE}:session-allowlist`,
       order: this.ctx.systemPrompt.getContextOrder('SUBAGENT_DELEGATION'),
@@ -230,7 +226,7 @@ export default class SubagentHub extends Service {
       rows = (async () => {
         if (await this.waitForPreset(base) === undefined) throw new Error(`base preset "${base}" is not registered`)
         const document = await this.ctx.agentPresets.readDocument(base)
-        return load(document.content, { schema: entryListSchema })
+        return parseEntryYaml(document.content)
       })()
       rows.catch(() => this.baseRows.delete(base))
       this.baseRows.set(base, rows)
@@ -321,6 +317,7 @@ export default class SubagentHub extends Service {
   async reconcileNow() {
     if (this.disposed) return { registered: [], skipped: [] }
     for (const problem of this.catalog.problems) this.ctx.logger?.warn?.(`${PACKAGE}: ${problem}`)
+    if (this.teamRouting?.ready) this.teamRouting.syncAll()
     const signature = agentSignature(this.catalog.agents)
     let report
     if (signature !== this.presetSignature) {
@@ -345,7 +342,7 @@ export default class SubagentHub extends Service {
   }
 
   /**
-   * The allowlist a Session started now would capture. While `manageOfficialSettings` is on this
+   * The Host allowlist for explicit model selection. While `manageOfficialSettings` is on this
    * plugin writes it, so the live routes are authoritative; otherwise the value belongs to the
    * user and is read back. `undefined` when it cannot be known, which is not the same as empty.
    * @returns {{ source: 'managed' | 'official', models: Array<{ provider: string, model: string }> } | undefined}
@@ -361,7 +358,7 @@ export default class SubagentHub extends Service {
       if (entry === undefined) return undefined
       const inherited = new Map(editor.configuration().map(row => [row.entry, row])).get(entry)?.inherited ?? {}
       const value = { ...inherited, ...(entry.options.config ?? {}) }
-      // Selection is off, so no Session captures an allowlist and nothing can fall outside it.
+      // When disabled only an individual parent route is known at call time.
       if (value.enabled !== true) return undefined
       return { source: 'official', models: routePairs(value.allowedModels) }
     } catch {
@@ -370,7 +367,7 @@ export default class SubagentHub extends Service {
   }
 
   /**
-   * Report named agents whose declared routes are outside the allowlist new Sessions capture.
+   * Report named agents whose declared routes are outside the Host allowlist.
    * Runs when the presets are registered, so a misconfigured pair is visible before anyone
    * delegates to it, instead of surfacing as a refusal at call time.
    */
@@ -407,19 +404,13 @@ export default class SubagentHub extends Service {
         effort: Object.hasOwn(properties, 'reasoning_effort'),
       })
     }
-    const teamTool = tools.get('spawn_teammate', scope)
-    if (independent.length === 0 && teamTool === undefined) return undefined
-    const properties = teamTool?.parameters?.properties ?? {}
+    const teamTool = this.teamRouting?.canCreate(scope) && tools.get('hub_spawn_teammate', scope)
+    if (independent.length === 0 && !teamTool) return undefined
     return {
       agentPreset: independent[0]?.agentPreset ?? false,
       model: independent[0]?.model ?? false,
       independent,
-      team: teamTool === undefined ? undefined : {
-        model: Object.hasOwn(properties, 'provider') && Object.hasOwn(properties, 'model'),
-        agentPreset: Object.hasOwn(properties, 'agent_preset'),
-        effort: Object.hasOwn(properties, 'reasoning_effort'),
-        ...(this.teamRouting?.canCreate(scope) && tools.get('hub_spawn_teammate', scope) ? { hubRouting: true } : {}),
-      },
+      team: teamTool ? { hubRouting: true } : undefined,
     }
   }
 
@@ -429,37 +420,17 @@ export default class SubagentHub extends Service {
     return promptSection({ catalog: this.catalog, params, limit: read(this.config.maxConcurrent) ?? 0, limitTools: read(this.config.delegationTools) ?? [] })
   }
 
-  /**
-   * Runtime-context sentence for one Session: the allowlist it captured when it started versus
-   * the live configuration. Empty when they agree or the Session has no captured allowlist,
-   * so the prompt only grows when a stale snapshot would actually refuse a call.
-   */
+  explicitRoutes(agent) {
+    return this.ctx.get('subagentModelSelection')?.allowedRoutes() ?? routePairs([agent.model.current()])
+  }
+
   sessionContextText(agent) {
-    const layers = this.sessionLayers(agent?.session)
-    if (layers.session.length === 0 || layers.inSync) return ''
-    return sessionPolicyNotice(layers)
-  }
-
-  /**
-   * The allowlist one Session captured when it started, as recorded by the official subagent
-   * tool. `undefined` means "not model-selectable here" or "not readable yet", never "empty".
-   * @param {any} session
-   * @returns {Array<{ provider: string, model: string }> | undefined}
-   */
-  sessionPolicy(session) {
-    const target = session ?? undefined
-    if (target === undefined) return undefined
+    if (!agent || !this.catalog.routes.size) return ''
     try {
-      const state = this.ctx.get('sessionProjections')?.stateOf?.(target, SESSION_POLICY_KEY)
-      return Array.isArray(state) ? routePairs(state) : undefined
+      return sessionPolicyNotice(compareLayers([...this.catalog.routes.values()], this.explicitRoutes(agent)))
     } catch {
-      return undefined
+      return 'The Host subagent model selection settings are invalid. Check them before selecting a child route.'
     }
-  }
-
-  /** Live configuration against one Session's captured allowlist. */
-  sessionLayers(session) {
-    return compareLayers([...this.catalog.routes.values()], this.sessionPolicy(session))
   }
 
   /**
@@ -483,6 +454,7 @@ export default class SubagentHub extends Service {
    * named agent on another model.
    */
   preExecute(exec, next) {
+    let parent = exec.agent
     try {
       const busy = concurrencyVerdict({
         toolName: exec.name,
@@ -494,25 +466,27 @@ export default class SubagentHub extends Service {
       let args = exec.arguments
       let canSelectModel = true
       if (CREATION_TOOLS.includes(exec.name)) {
-        const tool = this.ctx.get('tools')?.get(exec.name, exec.agent)
+        // The executed definition also covers nested PTC calls. The current
+        // model and Host default can both differ from the last request header.
+        const tool = exec.definition
+        canSelectModel = modelSelectionAvailable(tool.parameters)
+        const explicit = canSelectModel && !!(args.provider || args.model || args.reasoning_effort)
+        const defaultRoute = canSelectModel && !explicit ? this.ctx.get('subagentModelSelection')?.defaultRoute() : undefined
+        parent = { options: defaultRoute ?? exec.agent.model.current() }
         const reason = creationRouteVerdict({
           toolName: exec.name,
           arguments: args,
-          parent: exec.agent,
+          parent,
           catalog: this.catalog,
           parameters: tool?.parameters,
           configured: (read(this.config.routes) ?? []).length > 0,
-          sessionPolicy: this.sessionPolicy(exec.agent?.session),
+          sessionPolicy: explicit ? this.explicitRoutes(exec.agent) : undefined,
         })
         if (reason !== undefined) return Promise.resolve({ kind: 'deny', reason })
-        canSelectModel = modelSelectionAvailable(tool?.parameters)
         if (!canSelectModel) args = { ...args, provider: undefined, model: undefined }
       }
-      if (exec.name !== 'spawn_teammate'
-        || Object.hasOwn(this.ctx.get('tools')?.get(exec.name, exec.agent)?.parameters?.properties ?? {}, 'agent_preset')) {
-        const reason = guardVerdict({ arguments: args, parent: exec.agent, catalog: this.catalog, canSelectModel })
-        if (reason !== undefined) return Promise.resolve({ kind: 'deny', reason })
-      }
+      const reason = guardVerdict({ arguments: args, parent, catalog: this.catalog, canSelectModel })
+      if (reason !== undefined) return Promise.resolve({ kind: 'deny', reason })
     } catch (error) {
       if (CREATION_TOOLS.includes(exec.name)) {
         return Promise.resolve({ kind: 'deny', reason: `${GUARD_PREFIX} ${exec.name} could not verify its model against the Hub child routes. No child was started; check the route configuration and tool availability.` })
@@ -524,12 +498,17 @@ export default class SubagentHub extends Service {
       const reason = routeEffortVerdict({
         toolName: exec.name,
         arguments: exec.arguments,
-        parent: exec.agent,
+        parent,
         catalog: this.catalog,
-        parameters: this.ctx.get('tools')?.get(exec.name, exec.agent)?.parameters,
+        parameters: exec.definition?.parameters,
         explicitRouteEffortDefault: this.nativeNamedDelegation(),
       })
-      if (reason !== undefined) return Promise.resolve({ kind: 'deny', reason })
+      // The Host can supply a default outside the explicit selection list.
+      // Do not require a retry whose provider/model pair it would refuse.
+      if (reason !== undefined && (exec.arguments.provider || this.explicitRoutes(exec.agent).some(route =>
+        route.provider === parent.options?.provider && route.model === parent.options?.model))) {
+        return Promise.resolve({ kind: 'deny', reason })
+      }
     } catch {
       // A failure to inspect effort must never prevent a delegation.
     }

@@ -17,7 +17,7 @@ window.__ModuleLoader__.load({
     // elements rather than failing the whole page.
     let P = {}
     try {
-      P = require('@deepseek-ai/dsh-client-ui-primitives') ?? {}
+      P = require('@deepseek-ai/dsh-client-ui-primitives/client') ?? {}
     } catch {
       P = {}
     }
@@ -168,10 +168,10 @@ window.__ModuleLoader__.load({
       'save': '保存',
       'saving': '保存中…',
       'saved': '已保存。',
-      'saved.routes': '已保存。路由变更从新的顶层会话起生效；已打开的会话沿用创建时的模型白名单，在旧会话下新开的子会话也继承它。',
-      'agents.allowlist.title': '以下预设声明的路由不在官方会话白名单里，派发会被拒绝：',
-      'agents.allowlist.item': '{agent} → {routes}（新会话白名单只有 {allowed}）',
-      'agents.allowlist.hint': '启用「托管官方委派配置」，或把该路由加进官方子代理模型白名单；保存后需要新的顶层会话才会采用。',
+      'saved.routes': '已保存。每次派发都会读取最新的路由和模型白名单。',
+      'agents.allowlist.title': '官方模型白名单未授权以下预设的路由',
+      'agents.allowlist.item': '{agent} → {routes}（当前白名单只有 {allowed}）',
+      'agents.allowlist.hint': '启用“托管官方委派配置”，或把该路由加入官方子代理模型白名单。下次派发时生效。',
       'syncing': '已保存，正在核对模型白名单和角色目录…',
       'synced': '已保存；模型白名单已同步，具名角色已注册。',
       'syncRosterReady': '已保存；具名角色目录已更新。',
@@ -337,10 +337,10 @@ window.__ModuleLoader__.load({
       'save': 'Save',
       'saving': 'Saving…',
       'saved': 'Saved.',
-      'saved.routes': 'Saved. Route changes apply to new top-level Sessions; open Sessions keep the allowlist they captured at start, and a new child under them inherits it.',
-      'agents.allowlist.title': 'These presets declare routes outside the official session allowlist, so delegating to them is refused:',
-      'agents.allowlist.item': '{agent} → {routes} (a new Session captures only {allowed})',
-      'agents.allowlist.hint': 'Enable "Manage official delegation settings", or add the route to the official subagent model allowlist; a new top-level Session is required after saving.',
+      'saved.routes': 'Saved. Each delegation uses the current routes and model allowlist.',
+      'agents.allowlist.title': 'The Host model allowlist excludes these preset routes.',
+      'agents.allowlist.item': '{agent} → {routes} (the Host currently allows only {allowed})',
+      'agents.allowlist.hint': 'Enable "Manage official delegation settings", or add the route to the official subagent model allowlist. Changes apply to the next delegation.',
       'syncing': 'Saved; checking the model allowlist and role roster…',
       'synced': 'Saved; the model allowlist is in sync and the named roles are registered.',
       'syncRosterReady': 'Saved; the named role roster is up to date.',
@@ -533,12 +533,12 @@ window.__ModuleLoader__.load({
       }
       const load = remote => {
         if (pending !== undefined || snapshot.status === 'ready') return pending
-        if (typeof remote?.session?.modelCatalog !== 'function') {
+        if (typeof remote?.models?.catalog !== 'function') {
           if (snapshot.status !== 'unavailable') publish({ status: 'unavailable', groups: [] })
           return undefined
         }
         publish({ status: 'loading', groups: [] })
-        pending = Promise.resolve().then(() => remote.session.modelCatalog()).then(response => {
+        pending = Promise.resolve().then(() => remote.models.catalog()).then(response => {
           const groups = response?.ok === false ? undefined : response?.value?.groups
           publish(Array.isArray(groups) && groups.length > 0 ? { status: 'ready', groups } : { status: 'unavailable', groups: [] })
         }).catch(() => publish({ status: 'unavailable', groups: [] }))
@@ -765,7 +765,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Named agents whose declared routes are outside the allowlist a new Session would capture.
+     * Named agents whose declared routes are outside the live allowlist.
      * The Hub can only report this: the official setting belongs to another plugin, and while
      * `manageOfficialSettings` is on the Hub rewrites it anyway, so the two cannot disagree.
      * @returns {Array<{ presetId: string, agentId: string, outside: string[], allowed: string[] }>}
@@ -1682,7 +1682,7 @@ window.__ModuleLoader__.load({
       const dragging = React.useRef(null)
       const [assistantBusy, setAssistantBusy] = React.useState(false)
       const [catalog, setCatalog] = React.useState({ status: 'loading', groups: [], failures: [] })
-      // The official allowlist a new Session would capture. Read-only here: the page only
+      // The official live allowlist. Read-only here: the page only
       // reports a preset that could never run, it never rewrites another plugin's setting.
       // Seeded synchronously so the first render (and a static one) already shows the warning.
       const [officialModels, setOfficialModels] = React.useState(() => officialModelsOf(ctx))
@@ -1785,7 +1785,7 @@ window.__ModuleLoader__.load({
       const loadCatalog = React.useCallback(async () => {
         setCatalog(current => ({ ...current, status: 'loading' }))
         try {
-          const response = await ctx.remote.session.modelCatalog()
+          const response = await ctx.remote.models.catalog()
           if (response.ok === false) {
             setCatalog(current => ({ ...current, status: 'error' }))
             return
@@ -1810,7 +1810,7 @@ window.__ModuleLoader__.load({
         }
       }, [ctx, loadCatalog])
 
-      // Observe the official child-model allowlist a new Session would capture. Absent means
+      // Observe the official child-model live allowlist. Absent means
       // "unknown" (selection off, namespace unserved, or still loading), never "empty".
       React.useEffect(() => {
         const form = ctx?.configForms?.get?.('subagent-model-selection-settings')
@@ -2003,8 +2003,7 @@ window.__ModuleLoader__.load({
           retainOpenRoutes(nextDraft)
           setDraft(nextDraft)
           setSubmitted(false)
-          // Route and preset edits only reach Sessions that start afterwards; say so once here
-          // instead of letting an open Session fail against its captured allowlist.
+          // Explain when the Host samples the child-model settings.
           const routingKeys = list => JSON.stringify(list)
           const routingChanged = routingKeys(values.routes) !== routingKeys(baseline.routes)
             || routingKeys(values.agents) !== routingKeys(baseline.agents)
@@ -3877,7 +3876,7 @@ button.sah-usage-tile{cursor:pointer}
     }
 
     return {
-      inject: ['slots', 'locale', 'configForms', 'remote', 'remote.session', 'remote.agentPresets'],
+      inject: ['slots', 'locale', 'configForms', 'remote', 'remote.models', 'remote.agentPresets'],
       apply,
       // Pure helpers, exported for tests only.
       AgentOverview, OverviewPanel, OverviewSidebar, OverviewGate, OverviewContent, OverviewMember, OverviewTasks, taskBoardState, taskBoardOwnerKey, taskBoardFilter, taskBoardOwner, taskBoardDependencies, overviewData, overviewFilter,

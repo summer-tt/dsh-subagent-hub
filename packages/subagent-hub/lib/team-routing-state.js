@@ -22,11 +22,15 @@ export const teamBindingSchema = z.object({
 })
 const stateSchema = z.object({
   sessionId: z.string(), bindings: z.array(teamBindingSchema).max(TEAM_BINDING_LIMIT),
-  assignment: teamBindingSchema.nullable(),
+  assignment: teamBindingSchema.nullable(), backend: z.string().optional(), inherited: z.number(),
 })
 
 /** Whole binding snapshots are keyed by token; copied fork records cannot bind a new identity. */
 export function teamRoutingFold(state, event) {
+  if (event.seq < state.inherited) return state
+  if (event.type === 'subagent/descriptor' && Object.values(TEAM_BACKENDS).includes(event.data.provider)) {
+    return { ...state, backend: event.data.provider }
+  }
   if (event.ignorable !== true || ![TEAM_BINDING_RECORD, TEAM_ASSIGNMENT_RECORD].includes(event.type)) return state
   const parsed = teamBindingSchema.safeParse(event.data)
   if (!parsed.success) throw new Error('subagent-hub: invalid persisted Team model assignment')
@@ -50,8 +54,8 @@ export function teamRoutingFold(state, event) {
 }
 
 export const teamRoutingProjection = {
-  key: TEAM_ROUTING_PROJECTION, stateVersion: 1, stateSchema,
-  init: header => ({ sessionId: String(header.id), bindings: [], assignment: null }),
+  key: TEAM_ROUTING_PROJECTION, stateVersion: 2, stateSchema,
+  init: (header, inherited = 0) => ({ sessionId: String(header.id), bindings: [], assignment: null, inherited }),
   apply: teamRoutingFold,
   // No wire view: role instruction snapshots and pre-creation tokens stay Host-side.
 }

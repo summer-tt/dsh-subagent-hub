@@ -1,22 +1,15 @@
-// A delegation is measured against two route lists that can disagree. The plugin reads its own
-// configuration on every call; the official runtime captured a copy of the allowlist into each
-// Session when that Session started and never rewrites it. These helpers compare the two and
-// phrase which list refused a call, so a rejection names its layer and lists that layer's routes.
-
+// Compare Hub routes with the live Host setting for explicit child selection.
 import { routeLabel } from './router.js'
 
 /** Layer labels shared by every rejection that names its source. */
 export const LAYERS = {
   /** Live plugin configuration, read on each call. */
   config: 'Hub route configuration (layer 1/2)',
-  /** The allowlist the official runtime recorded into this Session when it started. */
-  session: 'Session model allowlist (layer 2/2)',
+  /** The live Host allowlist for explicit requests. */
+  session: 'Host model allowlist (layer 2/2)',
   /** One named agent's own narrowing of the configured routes. */
   agent: 'named-agent route limit',
 }
-
-/** Session projection key the official subagent tool records its captured allowlist under. */
-export const SESSION_POLICY_KEY = 'subagentModelSelectionPolicy'
 
 const SEP = '\u0000'
 
@@ -69,9 +62,9 @@ export function missingFrom(left, right) {
 }
 
 /**
- * Compare the live configuration with one Session's captured allowlist.
+ * Compare the live configuration with the current Host allowlist.
  * @param {unknown} configRoutes configured route list (plugin configuration)
- * @param {unknown} sessionRoutes the Session's captured allowlist, or undefined when unknown
+ * @param {unknown} sessionRoutes the current Host allowlist, or undefined when unknown
  * @returns {{ config: Array<{provider: string, model: string}>, session: Array<{provider: string, model: string}>,
  *   inSync: boolean, notInSession: Array<{provider: string, model: string}>, notInConfig: Array<{provider: string, model: string}> }}
  */
@@ -82,37 +75,22 @@ export function compareLayers(configRoutes, sessionRoutes) {
     config,
     session,
     inSync: samePairs(config, session),
-    // Allowed by the live configuration but missing from this Session's snapshot: reachable only
-    // in a new Session.
     notInSession: missingFrom(config, session),
-    // Still enforced by this Session but no longer configured: it keeps working here only.
     notInConfig: missingFrom(session, config),
   }
 }
 
-/**
- * Prompt-context sentence telling the model that this Session uses an older allowlist. Empty
- * when the Session has no captured allowlist (nothing to compare) or the two layers agree.
- * @param {ReturnType<typeof compareLayers>} layers
- */
+/** The Host samples the setting for every explicit selection, including retries. */
 export function sessionPolicyNotice(layers) {
   if (layers.session.length === 0 || layers.inSync) return ''
-  const parts = [`This Session captured its child model allowlist when it started: ${describePairs(layers.session)}.`]
-  if (layers.notInSession.length > 0) {
-    parts.push(`The live Hub route configuration also allows ${describePairs(layers.notInSession)}; those routes are reachable only from a new top-level Session.`)
-  }
-  if (layers.notInConfig.length > 0) {
-    parts.push(`It still allows ${describePairs(layers.notInConfig)}, which the current configuration no longer lists.`)
-  }
-  parts.push('Do not retry a refused route in this Session: only a new top-level Session captures the current list, because a child started under this one inherits the list above.')
-  return `Child model routes changed after this Session started (${LAYERS.session}). ${parts.join(' ')}`
+  return `The ${LAYERS.session} currently permits explicit selection of ${describePairs(layers.session)}. Choose a route also permitted by the Hub and the assigned role. Check list_subagent_models for changes.`
 }
 
 /**
- * Named agents whose declared routes are missing from the allowlist a Session would capture.
+ * Named agents whose declared routes are missing from the Host allowlist.
  * Reported when presets are registered, not when someone calls them.
  * @param {{ agents: Array<any>, routes: Map<string, any> }} catalog
- * @param {unknown} allowedModels the allowlist new Sessions would capture, or undefined when unknown
+ * @param {unknown} allowedModels the Host allowlist, or undefined when unknown
  * @returns {Array<{ presetId: string, agentId: string, outside: string[], missing: string[], allowed: string[], text: string }>}
  */
 export function presetRouteProblems(catalog, allowedModels) {
@@ -134,9 +112,9 @@ export function presetRouteProblems(catalog, allowedModels) {
       missing,
       allowed: allowed.map(routeLabel),
       text: `named agent "${agent.id}" (${agent.presetId}) declares route${missing.length > 1 ? 's' : ''} `
-        + `${labels.join(', ')} outside the allowlist a new Session would capture (${describePairs(allowed)}); `
+        + `${labels.join(', ')} outside the Host allowlist (${describePairs(allowed)}); `
         + 'sessions refuse it before the child starts. Enable manageOfficialSettings, or add it to the official '
-        + 'subagent model allowlist, then start a new Session.',
+        + 'subagent model allowlist before delegating.',
     })
   }
   return problems

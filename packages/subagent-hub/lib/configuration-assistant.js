@@ -4,7 +4,7 @@ import { CONFIGURATION_NAMESPACE, CONFIGURATION_PRESET_ID, configurationChange, 
 
 export const name = 'hub-configuration-assistant'
 export const inject = ['tools', 'settings', 'subagentHub', 'llm', 'agentPresets']
-const note = '模型与角色变更从新的顶层会话起生效；不会切换 Lead 模型。关闭托管只停止同步，已写入的官方配置会保留。'
+const note = '路由按每次派发时的配置生效。新角色可能需要新建会话。Lead 模型保持不变。关闭托管只停止同步，已写入的官方配置会保留。'
 
 function descriptor(ctx) {
   const view = ctx.settings.describe({ redactSecrets: true }).find(row => row.ns === CONFIGURATION_NAMESPACE)
@@ -38,8 +38,8 @@ export function apply(ctx) {
         teamRouting,
         limitations: ['Lead 使用当前会话模型，不限定供应商。',
           teamRouting.supported
-            ? '支持的 Team 工作会话可使用 hub_spawn_teammate 显式选择 Hub 路由；原生 spawn_teammate 仍沿用其自身接口。Team 角色仅应用指令和路由范围，不切换基础预设或工具组合。'
-            : '当前 profile 未提供 Hub 跨模型 Team 所需的公开接口；原生 Team 工具仍按自身接口继承模型。', note] }
+            ? '支持的 Team 工作会话可使用 hub_spawn_teammate 显式选择 Hub 路由；原生 Team 使用 subagent 与 subagent_fork。Team 角色仅应用指令和路由范围，不切换基础预设或工具组合。'
+            : '当前 profile 未提供 Hub 跨模型 Team 所需的公开接口；原生 Team 由 subagent 与 subagent_fork 派发。', note] }
     },
     presentCall: () => ({ card: 'generic', kind: 'read', title: '读取 Hub 配置' }),
   }))

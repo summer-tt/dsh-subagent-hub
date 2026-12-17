@@ -58,7 +58,7 @@ export function concurrencyVerdict({ toolName, delegationTools, limit, running }
   return `${GUARD_PREFIX} 这个会话已有 ${running} 个子 agent 正在运行（上限 ${limit}）。等其中一个结束后再派发，或者自己把剩下的工作做完。`
 }
 
-export const CREATION_TOOLS = ['subagent', 'subagent_fork', 'spawn_teammate']
+export const CREATION_TOOLS = ['subagent', 'subagent_fork']
 
 /** Route effort is guidance enforced by retry, never by rewriting readonly tool arguments.
  * Any unavailable or malformed input leaves the call to the native tool.
@@ -104,10 +104,8 @@ export function modelSelectionAvailable(parameters) {
  * child allowlist. Tool capabilities decide whether model arguments are effective;
  * extra arguments on a model-less fork/Team tool cannot disguise inheritance.
  *
- * Two lists are consulted, and a rejection names the one that refused. The Session's captured
- * allowlist (`sessionPolicy`) is checked first: the official runtime enforces it after this
- * guard and never refreshes it, so a route outside it cannot start a child even when the live
- * configuration now allows it.
+ * Only an explicit selection is constrained by the Host allowedRoutes().
+ * The Hub role and route limits also cover the default or inherited model.
  */
 export function creationRouteVerdict({ toolName, arguments: args, parent, catalog, parameters,
   configured = catalog.routes.size > 0, sessionPolicy }) {
@@ -122,16 +120,12 @@ export function creationRouteVerdict({ toolName, arguments: args, parent, catalo
     if (provider !== model) return undefined // the native tool reports its pairing error
   }
   const route = effectiveRoute(canSelectModel ? args ?? {} : {}, parent)
-  const mode = toolName === 'spawn_teammate' ? ` (${args?.context === 'fork' ? 'fork' : 'fresh'})` : ''
-  const call = `${toolName}${mode}`
+  const call = toolName
   const actual = route === undefined ? 'an unconfirmed model' : routeLabel(route)
   const alternative = canSelectModel
     ? 'Choose provider and model from the allowed routes.'
-    : toolName === 'spawn_teammate'
-      ? 'This spawn_teammate schema has no provider/model selector. Both fresh and fork inherit the Lead model; changing context does not choose a different model. Use a delegation tool only if its actual schema exposes model selection, or select an allowed Lead model before using Teams.'
-      : `This ${toolName} schema has no provider/model selector and inherits the parent model. Use a delegation tool only if its actual schema exposes model selection, or select an allowed parent model first.`
+    : `This ${toolName} schema has no provider/model selector and inherits the parent model. Use a delegation tool that exposes model selection, or select an allowed parent model first.`
 
-  // Layer 2: the allowlist this Session captured when it started.
   const layers = compareLayers(allowed, sessionPolicy)
   const splitHint = route === undefined || includesPair(layers.config, route.provider, route.model) ? '' : [...layers.config, ...layers.session]
     .filter(pair => !includesPair([pair], route.provider, route.model)
@@ -141,16 +135,7 @@ export function creationRouteVerdict({ toolName, arguments: args, parent, catalo
     .join(', ')
   const correction = splitHint === '' ? '' : ` The provider/model split is incorrect. Use the exact separate values: ${splitHint}.`
   if (route !== undefined && layers.session.length > 0 && !includesPair(layers.session, route.provider, route.model)) {
-    if (splitHint !== '') return `${GUARD_PREFIX} refused by the ${LAYERS.session}, which allows ${describePairs(layers.session)}. The call ${call} would use ${actual}. No child was started.${correction}`
-    const fresh = 'only a new top-level Session captures the current list again: a new child started under this Session inherits the list above'
-    const stale = includesPair(layers.config, route.provider, route.model)
-    const hint = stale
-      ? `${canSelectModel ? '' : `${alternative} `}The ${LAYERS.config} allows this route, but this Session keeps the older list; ${fresh}.`
-      : `${alternative} The ${LAYERS.config} allows ${configLabels}.`
-    const drift = stale && layers.notInSession.length > 0
-      ? ` The live configuration additionally allows ${describePairs(layers.notInSession)}, which only a new Session can use.`
-      : ''
-    return `${GUARD_PREFIX} refused by the ${LAYERS.session}, captured when this Session started: ${describePairs(layers.session)}. The call ${call} would use ${actual}.${drift} No child was started. ${hint}`
+    return `${GUARD_PREFIX} refused by the ${LAYERS.session}, which allows ${describePairs(layers.session)}. The call ${call} would use ${actual}. No child was started.${correction} Check list_subagent_models before retrying.`
   }
 
   if (route !== undefined && allowed.some(allowed => allowed.provider === route.provider && allowed.model === route.model)) return undefined
@@ -193,7 +178,7 @@ export function guardVerdict({ arguments: args, parent, catalog, canSelectModel 
     const guidance = canSelectModel
       ? `Pass \`provider\` and \`model\` together, choosing one of: ${labels} (route ids: ${explicit}).`
       : 'This tool has no provider/model selector. Use a tool whose actual schema supports model selection, or an allowed parent model; do not pass unsupported model arguments.'
-    return `${GUARD_PREFIX} named agent "${agent.id}" is limited to routes ${labels}, but the child would inherit the parent route ${routeLabel(requested)}. ${guidance}${correction} ${layer}`
+    return `${GUARD_PREFIX} named agent "${agent.id}" is limited to routes ${labels}, but the child would use the default or inherited route ${routeLabel(requested)}. ${guidance}${correction} ${layer}`
   }
   return `${GUARD_PREFIX} named agent "${agent.id}" is limited to routes ${labels}; requested ${routeLabel(requested)} is not allowed. Choose \`provider\` and \`model\` from: ${labels} (route ids: ${explicit}).${correction} ${layer}`
 }
