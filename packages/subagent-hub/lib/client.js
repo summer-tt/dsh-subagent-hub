@@ -2430,7 +2430,7 @@ window.__ModuleLoader__.load({
     const OVERVIEW_SLOT = 'conversation.session.header.actions'
     const OVERVIEW_KIND = 'subagent-hub-overview'
     const OVERVIEW_BODY_SLOT = 'sidebar.right.pane.tab'
-    const EMPTY_VISIBILITY = new Set()
+    const EMPTY_VISIBILITY = new Map()
     const ACTIVITY_PROJECTION = 'subagentHubActivity'
     const LIVE_REFRESH_MS = 3000
     /** A failure or interruption older than this is history, not something to act on. */
@@ -2445,6 +2445,9 @@ window.__ModuleLoader__.load({
     Object.assign(en, {
       'overview.setting': 'Show agent overview',
       'overview.sidebarHint': 'View child agents, their activity and token usage in the sidebar.',
+      'overview.openView': 'Open agent overview',
+      'overview.closeView': 'Close agent overview and collapse the right sidebar',
+      'overview.closeFloat': 'Close floating agent overview',
       'overview.disabled': 'Enable Show agent overview in Settings → Subagent Hub to view this page.',
       'overview.settingHint': 'Off by default. Adds a header entry that opens the overview in the official right sidebar; the native Agent Team UI is always available.',
       'overview.triggerHint': 'Agent overview · {running} running / {total} total',
@@ -2529,6 +2532,9 @@ window.__ModuleLoader__.load({
     Object.assign(zh, {
       'overview.setting': '显示子智能体总览',
       'overview.sidebarHint': '在侧边栏查看子智能体、执行进展与 Token 用量。',
+      'overview.openView': '打开子智能体视图',
+      'overview.closeView': '关闭子智能体视图并收起右侧边栏',
+      'overview.closeFloat': '关闭子智能体浮窗',
       'overview.disabled': '在设置 → 子代理中枢中开启“显示子智能体总览”后查看。',
       'overview.settingHint': '默认关闭。保存后可从会话标题栏在官方右侧栏打开总览；官方的智能体团队界面始终可用。',
       'overview.triggerHint': '子智能体总览 · {running} 个运行中 / 共 {total} 个',
@@ -3651,32 +3657,60 @@ button.sah-usage-tile{cursor:pointer}
                 data.teamAvailable ? h('p', null, t('overview.inactiveNote')) : null,
                 h('p', null, t('overview.coverage')))))
     }
-    /** Derived visibility only: the official useTabInfo hook owns every tab's lifetime. */
+    /** Parent and child sessions share overview data but own separate sidebar tabs. */
     function createOverviewVisibility() {
       const views = new Map()
       const listeners = new Set()
-      let snapshot = new Set()
-      const publish = () => {
-        const next = new Set(views.keys())
-        if (next.size === snapshot.size && [...next].every(id => snapshot.has(id))) return
-        snapshot = next
+      let snapshot = new Map()
+      function target(sessionId, activeId) {
+        const visible = [...(views.get(sessionId)?.values() ?? [])].filter(view => view && !view.tab.signal.aborted)
+        // Prefer the sidebar over a separate float, and the active overview in a split.
+        const docked = visible.filter(view => !view.panel.isFloating)
+        const candidates = docked.length ? docked : visible
+        return candidates.find(view => view.tab.id === activeId) ?? candidates[0]
+      }
+      const publish = sessionId => {
+        // DSH can abort a closed tab before React removes its visible body.
+        const next = target(sessionId)
+        if (views.has(sessionId) === snapshot.has(sessionId) && snapshot.get(sessionId) === next) return
+        snapshot = new Map(snapshot)
+        if (views.has(sessionId)) snapshot.set(sessionId, next)
+        else snapshot.delete(sessionId)
         for (const listener of listeners) listener()
       }
       return {
         getSnapshot: () => snapshot,
         subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
-        enter(rootId) {
+        target,
+        enter(sessionId, view) {
           const token = Symbol()
-          const entries = views.get(rootId) ?? new Set()
-          entries.add(token)
-          views.set(rootId, entries)
-          publish()
+          const entries = views.get(sessionId) ?? new Map()
+          entries.set(token, view)
+          views.set(sessionId, entries)
+          publish(sessionId)
           return () => {
-            entries.delete(token)
-            if (entries.size === 0 && views.get(rootId) === entries) views.delete(rootId)
-            publish()
+            if (!entries.delete(token)) return
+            if (!entries.size) views.delete(sessionId)
+            publish(sessionId)
           }
         },
+      }
+    }
+    function toggleOverview(sidebar, visibility, sessionId) {
+      if (sidebar.mounted.getSnapshot() !== sessionId) return
+      const view = visibility.target(sessionId, sidebar.active()?.id)
+      if (!view || (!view.panel.isFloating && !sidebar.isExpanded())) {
+        // openTabIn only reuses pages in the destination pane. Check other panes first.
+        const existing = sidebar.openTabs.getSnapshot().find(tab => tab.sessionId === sessionId && tab.kind === OVERVIEW_KIND)
+        if (!existing) return sidebar.openTabIn(sessionId, OVERVIEW_KIND)
+        sidebar.focus(existing.tabId)
+        if (sidebar.mounted.getSnapshot() === sessionId && !sidebar.isExpanded()) sidebar.toggleExpanded()
+        return
+      }
+      view.tab.actions.close()
+      // DSH already collapses the column when the last docked tab closes.
+      if (!view.panel.isFloating && sidebar.mounted.getSnapshot() === sessionId && sidebar.isExpanded()) {
+        sidebar.toggleExpanded()
       }
     }
     /** Per-conversation "seen up to" time; the first visit starts now so old history is not news. */
@@ -3691,14 +3725,14 @@ button.sah-usage-tile{cursor:pointer}
       try { globalThis.localStorage?.setItem(SEEN_KEY + rootId, String(time)) } catch {}
       return time
     }
-    function useAgentOverview({ sessionId, useSession, useSessions, useSessionStatus, sessions, openSession, names, remote, t, routes = [], visibility, tab }) {
+    function useAgentOverview({ sessionId, useSession, useSessions, useSessionStatus, sessions, openSession, names, remote, t, routes = [], visibility, tab, panel }) {
       const directParent = useSession(value => value.subagent?.address.parentSessionId)
       const state = useSessions(value => value)
       const rootId = overviewRoot(sessionId, directParent, state)
       const statuses = useSessionStatus(value => value)
       const catalog = useSnapshot(names, NO_CATALOG)
       const shown = useSnapshot(visibility, EMPTY_VISIBILITY)
-      const open = tab === undefined ? shown.has(rootId) : tab.visible
+      const open = tab === undefined ? shown.has(sessionId) : tab.visible
       const [now, setNow] = React.useState(Date.now)
       const [busy, setBusy] = React.useState(false)
       const [errors, setErrors] = React.useState([])
@@ -3721,8 +3755,8 @@ button.sah-usage-tile{cursor:pointer}
       const fresh = open ? highlight : overviewFresh(data.rows, seen, settled)
       const markSeen = React.useCallback(() => { setSeen(writeSeen(rootId, Date.now())); setSettled(new Set()) }, [rootId])
       React.useEffect(() => {
-        if (tab?.visible) return visibility?.enter(rootId)
-      }, [visibility, rootId, tab?.id, tab?.visible])
+        if (tab?.visible) return visibility?.enter(sessionId, { tab, panel })
+      }, [visibility, sessionId, tab?.id, tab?.visible, tab?.signal, tab?.actions, panel?.isFloating])
       React.useEffect(() => {
         if (!open) return
         setHighlight(overviewFresh(data.rows, seen, settled))
@@ -3780,17 +3814,20 @@ button.sah-usage-tile{cursor:pointer}
       const hint = t('overview.triggerHint', { running: data.running, total: data.rows.length })
         + (data.attention ? ` · ${t('overview.triggerAttention', { count: data.attention })}` : '')
         + (!open && fresh.size ? ` · ${t('overview.triggerFresh', { count: fresh.size })}` : '')
-      return { rootId, data, catalog, now, busy, errors, fresh, refresh, openChild, live, usageTotal, hint, open }
+      return { rootId, data, catalog, now, busy, errors, fresh, refresh, openChild, live, usageTotal, hint, open,
+        floating: shown.get(sessionId)?.panel.isFloating }
     }
 
     /** A small header entry; navigation and layout belong to the official sidebar. */
     function AgentOverview(props) {
-      const { t, openOverview } = props
-      const { data, fresh, live, hint, open } = useAgentOverview(props)
+      const { t, toggleOverview } = props
+      const { data, fresh, live, hint, open, floating } = useAgentOverview(props)
+      const action = !open ? 'overview.openView' : floating ? 'overview.closeFloat' : 'overview.closeView'
+      const label = `${hint} · ${t(action)}`
       return h(React.Fragment, null, h('style', null, OVERVIEW_CSS),
         h('button', { type: 'button', className: 'sah-overview-trigger', 'aria-expanded': open,
           'data-live': live ? 'true' : undefined, 'data-attention': data.attention ? 'true' : undefined,
-          'aria-label': hint, title: `${hint} · ${t('overview.sidebarHint')}`, onClick: openOverview },
+          'aria-label': label, title: label, onClick: toggleOverview },
           live || data.attention
             ? h('span', { className: 'sah-overview-dot', 'data-state': live ? 'running' : 'inactive', 'data-attention': data.attention ? 'true' : undefined, 'aria-hidden': true })
             : h('span', { className: 'sah-overview-trigger-icon', 'aria-hidden': true }, glyph('IconBrowseOutlineRegular',
@@ -3818,8 +3855,8 @@ button.sah-usage-tile{cursor:pointer}
     }
 
     function OverviewSidebar(props) {
-      const { tab } = props.useTabInfo()
-      return h(OverviewGate, { ...props, tab })
+      const { tab, panel } = props.useTabInfo()
+      return h(OverviewGate, { ...props, tab, panel })
     }
     function OverviewGate({ overviewForm, ...props }) {
       const [snapshot, setSnapshot] = React.useState(() => overviewForm?.getSnapshot())
@@ -3847,7 +3884,7 @@ button.sah-usage-tile{cursor:pointer}
         }, props => h(OverviewSidebar, { ...props, t: props.t ?? t }))))
         scope.effect(() => scope.slots.inject(OVERVIEW_SLOT, () => scope.slots.register({
           name: OVERVIEW_SLOT, id: 'subagent-hub-overview', order: -15, locale: NS,
-          inject: sessionId => ({ ...shared(), openOverview: () => scope.sidebarRight.openTabIn(sessionId, OVERVIEW_KIND) }),
+          inject: sessionId => ({ ...shared(), toggleOverview: () => toggleOverview(scope.sidebarRight, visibility, sessionId) }),
         }, props => h(OverviewGate, { ...props, t: props.t ?? t }))))
       })
     }

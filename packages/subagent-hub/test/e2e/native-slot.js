@@ -38,6 +38,14 @@ function desktopRenderer(archive) {
 function installedRenderer() {
   const archive = process.env.DSH_DESKTOP_ASAR ?? '/Applications/DeepSeek Harness.app/Contents/Resources/app.asar'
   if ((process.env.DSH_DESKTOP_ASAR || !sdk) && existsSync(archive)) return { source: desktopRenderer(archive), kind: 'installed DSH Desktop' }
+  // Newer SDKs ship the slot registry separately from the Web entry.
+  let slots
+  try { slots = sdkRequire.resolve('@deepseek-ai/dsh-client-ui-slots/client') }
+  catch (error) { if (!['MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED'].includes(error.code)) throw error }
+  if (slots) {
+    const source = readFileSync(slots, 'utf8')
+    if (source.includes('requires options.id')) return { source, kind: `DSH SDK slots ${sdk ?? '(default)'}` }
+  }
   const manifest = sdkRequire.resolve('@deepseek-ai/dsh-web-frontend/package.json')
   const assets = path.join(path.dirname(manifest), 'dist/assets')
   const name = readdirSync(assets).find(name => /^index-.*\.js$/.test(name))
@@ -142,7 +150,9 @@ registry.records.set(bodySlot, bodyRecord)
 const opened = []
 const overviewScope = {
   effect, sessions: {}, uiWorkspace: { openSession() {} }, sidebarRightTabs: nativeTabs,
-  sidebarRight: { openTabIn: (sessionId, kind) => opened.push({ sessionId, kind }) },
+  sidebarRight: { mounted: face('lead'), active: () => undefined, isExpanded: () => false,
+    openTabs: face([]), focus: () => assert.fail('No sidebar tab exists before the first open'),
+    openTabIn: (sessionId, kind) => opened.push({ sessionId, kind }) },
   slots: { inject(name, callback) { assert.ok([overviewSlot, bodySlot].includes(name)); return callback() },
     register: (options, component) => register.call(registry, options, component) },
 }
@@ -163,13 +173,13 @@ const overviewProps = { ...overviewContribution.inject('lead'), ...sessionProps 
 const overviewHTML = renderToStaticMarkup(overviewContribution.component(overviewProps))
 assert.match(overviewHTML, /sah-overview-trigger/)
 assert.doesNotMatch(overviewHTML, /aria-haspopup="dialog"|popover=/)
-overviewProps.openOverview()
+overviewProps.toggleOverview()
 assert.deepEqual(opened, [{ sessionId: 'lead', kind: client.OVERVIEW_KIND }], 'header opens the native tab in its owning Session')
 const body = bodyRecord.entries[0]
 assert.equal(body.options.key, nativeTabs.get(client.OVERVIEW_KIND).id, 'native type id dispatches to the body key')
 const bodyHTML = renderToStaticMarkup(body.component({
   ...body.inject('lead'), ...sessionProps,
-  useTabInfo: () => ({ tab: { id: 'native-tab', visible: true } }),
+  useTabInfo: () => ({ panel: { isFloating: false }, tab: { id: 'native-tab', visible: true } }),
 }))
 assert.match(bodyHTML, /<section class="sah-overview"/)
 assert.doesNotMatch(bodyHTML, /role="dialog"|popover=|data-overview-close/)

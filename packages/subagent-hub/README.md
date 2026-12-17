@@ -38,7 +38,9 @@ Uses official `subagent` / `subagent_fork` dispatch, Agent Presets, and conversa
 | **Route reasoning effort** | Give each route a default `reasoning_effort`; when the main agent omits it, the Hub refuses with an exact retry, and explicit values win |
 | **Agent overview** (optional) | A live header monitor: each child's task, current action, plan, report, model and effort, token use by route, and new-result and stall alerts; off by default |
 
-The default Usage analysis groups by the public preset projection, with input/cache/output tokens, retry coverage, and actual request routes. Configuration comparisons are informational: explicit overrides or later configuration changes can explain differences. Missing usage stays unknown, estimates are labeled, and incomplete route records are disclosed. The overview opens in the official right sidebar; DSH owns resizing, collapse, close, docking and session switching.
+Click **Agents** in the session header to open the overview in the right sidebar or switch back to its tab. Click again to close the overview and collapse the sidebar. Other tabs stay open. If the overview is only visible in a floating panel, the button closes just that panel.
+
+The default Usage analysis groups by the public preset projection, with input/cache/output tokens, retry coverage, and actual request routes. Configuration comparisons are informational: explicit overrides or later configuration changes can explain differences. Missing usage stays unknown, estimates are labeled, and incomplete route records are disclosed.
 
 In the Usage tab, click status or model labels to hide or restore matching entries in both the treemap and the list. Combine exclusions or show all again; cumulative totals stay unchanged and a separate summary shows visible usage. Idle Team members are distinct from finished tasks. Usage filters survive tab switches and live refreshes while the monitor stays open. The shared task board combines status and owner filters, links to prerequisites and conflicting tasks, and opens owners only through authoritative Team membership. Task mutations remain with native Team tools.
 

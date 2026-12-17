@@ -127,7 +127,7 @@ test('native sidebar visibility tracks each session and survives overlapping ret
   const first = visibility.enter('root')
   const second = visibility.enter('root')
   const other = visibility.enter('other')
-  assert.deepEqual([...visibility.getSnapshot()].sort(), ['other', 'root'])
+  assert.deepEqual([...visibility.getSnapshot().keys()].sort(), ['other', 'root'])
   first()
   assert.equal(visibility.getSnapshot().has('root'), true)
   second()
@@ -140,6 +140,120 @@ test('native sidebar visibility tracks each session and survives overlapping ret
   assert.equal(visibility.getSnapshot().size, 0)
   assert.equal(updates, 6)
   unsubscribe()
+})
+function overviewHeader({ lastTab = false, isFloating = false } = {}) {
+  const calls = []
+  const host = { sessionId: 'root', expanded: false, active: undefined, tabs: [] }
+  const sidebarRight = {
+    mounted: { getSnapshot: () => host.sessionId }, active: () => host.active,
+    openTabs: { getSnapshot: () => host.tabs },
+    focus(tabId) { calls.push(['focus', tabId]) },
+    isExpanded: () => host.expanded,
+    toggleExpanded() { calls.push('toggle'); host.expanded = !host.expanded },
+    openTabIn(sessionId, kind) { calls.push(['open', sessionId, kind]); host.expanded = true },
+  }
+  let header
+  ui.registerOverview({ configForms: { get() {} }, inject: (_, apply) => apply({
+    sidebarRight, sidebarRightTabs: { register() {} }, effect: fn => fn(),
+    slots: { inject: (_, fn) => fn(), register(options) { if (options.name === ui.OVERVIEW_SLOT) header = options.inject } },
+  }) }, key => key)
+  const { visibility, toggleOverview: click } = header('root')
+  const controller = new AbortController()
+  const tab = { id: 'hub', kind: ui.OVERVIEW_KIND, signal: controller.signal, actions: { close() {
+    calls.push('close hub')
+    if (lastTab) host.expanded = false
+  } } }
+  function show() {
+    host.expanded = true
+    host.active = tab
+    host.tabs = [{ sessionId: 'root', tabId: tab.id, kind: tab.kind, contentId: `sidebar://${tab.kind}` }]
+    return visibility.enter('root', { tab, panel: { isFloating } })
+  }
+  return { host, calls, click, show, header, controller, visibility }
+}
+test('header opens the overview, then closes it and collapses without closing the active file in another pane', () => {
+  const { host, calls, click, show } = overviewHeader()
+  click()
+  assert.deepEqual(calls, [['open', 'root', ui.OVERVIEW_KIND]])
+  show()
+  host.active = { id: 'file', kind: 'document' }
+  click()
+  assert.deepEqual(calls.slice(1), ['close hub', 'toggle'])
+  assert.equal(host.expanded, false)
+})
+test('header never reopens the column after native last-tab collapse', () => {
+  const { host, calls, click, show } = overviewHeader({ lastTab: true })
+  show()
+  click()
+  assert.deepEqual(calls, ['close hub'])
+  assert.equal(host.expanded, false)
+})
+test('header closes a floating overview without collapsing the dock', () => {
+  const { host, calls, click, show } = overviewHeader({ isFloating: true })
+  show()
+  click()
+  assert.deepEqual(calls, ['close hub'])
+  assert.equal(host.expanded, true)
+})
+test('header publishes the remaining float after the preferred docked overview aborts before cleanup', () => {
+  const { host, calls, click, show, controller, visibility } = overviewHeader()
+  const leaveDock = show()
+  const floating = { id: 'float', kind: ui.OVERVIEW_KIND, signal: new AbortController().signal,
+    actions: { close: () => calls.push('close float') } }
+  host.active = floating
+  visibility.enter('root', { tab: floating, panel: { isFloating: true } })
+  const before = visibility.getSnapshot()
+  let notified
+  const unsubscribe = visibility.subscribe(() => { notified = visibility.getSnapshot() })
+  click()
+  assert.deepEqual(calls, ['close hub', 'toggle'])
+  controller.abort()
+  leaveDock()
+  unsubscribe()
+  assert.equal(notified, visibility.getSnapshot(), 'subscribers need the new target to refresh the button label')
+  assert.notEqual(notified, before)
+  assert.equal(notified.has('root'), true)
+  click()
+  assert.deepEqual(calls, ['close hub', 'toggle', 'close float'])
+})
+test('header focuses the existing overview and expands the manually collapsed column', () => {
+  const { host, calls, click, show } = overviewHeader()
+  const hide = show()
+  host.expanded = false
+  hide()
+  click()
+  assert.deepEqual(calls, [['focus', 'hub'], 'toggle'])
+  assert.equal(host.expanded, true)
+})
+test('header reuses the background overview in another pane instead of opening a duplicate', () => {
+  const { host, calls, click, show } = overviewHeader()
+  const deselect = show()
+  host.active = { id: 'file', kind: 'document' }
+  host.tabs.unshift(
+    { sessionId: 'other', tabId: 'foreign', kind: ui.OVERVIEW_KIND, contentId: `sidebar://${ui.OVERVIEW_KIND}` },
+    { sessionId: 'root', tabId: 'file', kind: 'document', contentId: 'file:///note.txt' },
+  )
+  deselect()
+  click()
+  assert.deepEqual(calls, [['focus', 'hub']])
+})
+test('header reopens an aborted tab before its visibility cleanup runs', () => {
+  const { host, calls, click, show, controller } = overviewHeader()
+  show()
+  controller.abort()
+  host.tabs = []
+  host.active = { id: 'file', kind: 'document' }
+  click()
+  assert.deepEqual(calls, [['open', 'root', ui.OVERVIEW_KIND]])
+})
+test('switching sessions isolates the new header from the previous visible overview and stale click', () => {
+  const { host, calls, click, show, header } = overviewHeader()
+  show()
+  host.sessionId = 'child'
+  host.active = undefined
+  click()
+  header('child').toggleOverview()
+  assert.deepEqual(calls, [['open', 'child', ui.OVERVIEW_KIND]])
 })
 test('renders escaped names, meaningful labels, model plans and evidence details', () => {
   const data = ui.overviewData('root', fixture(), new Map())

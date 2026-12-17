@@ -43,14 +43,42 @@ const sessions={list:state,async refreshProjections(id){calls.push(id);if(readDe
 const useSessions=selector=>selector(React.useSyncExternalStore(state.subscribe,state.getSnapshot));
 const useSessionStatus=selector=>selector(React.useSyncExternalStore(status.subscribe,status.getSnapshot));
 localStorage.setItem('subagent-hub:overview-seen:root',String(Date.now()-120000));const overviewForm=store({status:'ready',value:{showAgentOverview:true,agents:[{id:'builder',name:'开发',routes:['minimax']},{id:'reviewer',name:'审查',routes:['sol']},{id:'tester',name:'测试',routes:['minimax']}],routes:[{id:'minimax',provider:'minimax',model:'MiniMax-M3.1-Flash',reasoningEffort:'high',tags:['free','reasoning']},{id:'sol',provider:'magpie-responses',model:'codex/gpt-6.1-sol',reasoningEffort:'high',tags:['reasoning','慢速']}]}});
-const sidebar=store({exists:true,open:true,selected:'overview'}),visibility=ui.createOverviewVisibility();
-function useTabInfo(){const host=React.useSyncExternalStore(sidebar.subscribe,sidebar.getSnapshot);return{tab:{id:'fixture-overview',visible:host.open&&host.selected==='overview'}}}
-const common={overviewForm,sessionId:'root',useSession:selector=>selector({}),useSessions,useSessionStatus,sessions,openSession:address=>opened.push(address),t,visibility};
+const sidebar=store({exists:true,open:true,selected:'overview'}),slots=new Map();
+const tab={id:'fixture-overview',kind:ui.OVERVIEW_KIND,actions:{close(){sidebar.set({...sidebar.getSnapshot(),exists:false,selected:'other'})}}};
+const sidebarRight={
+  mounted:store('root'),active:()=>sidebar.getSnapshot().selected==='overview'?tab:{id:'other',kind:'document'},
+  openTabs:{getSnapshot:()=>sidebar.getSnapshot().exists?[{sessionId:'root',tabId:tab.id,kind:tab.kind,contentId:'sidebar://'+tab.kind}]:[]},
+  focus(tabId){
+    const host=sidebar.getSnapshot();
+    if(!host.exists||tabId!==tab.id)throw new Error('Unknown sidebar tab');
+    sidebar.set({...host,selected:'overview'});
+  },
+  isExpanded:()=>sidebar.getSnapshot().open,
+  toggleExpanded(){const host=sidebar.getSnapshot();sidebar.set({...host,open:!host.open})},
+  openTabIn(sessionId,kind){
+    if(sessionId!=='root'||kind!==tab.kind)throw new Error('Unexpected sidebar target');
+    if(sidebar.getSnapshot().exists)throw new Error('Expected focus on the existing overview');
+    sidebar.set({exists:true,open:true,selected:'overview'});
+  }
+};
+ui.registerOverview({configForms:{get:()=>overviewForm},inject:(_,apply)=>apply({
+  sessions,uiWorkspace:{openSession:address=>opened.push(address)},sidebarRight,sidebarRightTabs:{register(){}},effect:fn=>fn(),
+  slots:{inject:(_,fn)=>fn(),register(options,component){slots.set(options.name,{...options,component})}}
+})},t);
+const header=slots.get(ui.OVERVIEW_SLOT),body=slots.get(ui.OVERVIEW_BODY_SLOT);
+const common={sessionId:'root',useSession:selector=>selector({}),useSessions,useSessionStatus,t};
+const headerProps={...common,...header.inject('root')},bodyProps={...common,...body.inject('root'),useTabInfo};
+const {visibility}=headerProps;
+function useTabInfo(){
+  const host=React.useSyncExternalStore(sidebar.subscribe,sidebar.getSnapshot);
+  const [signal]=React.useState(()=>new AbortController().signal);
+  return {panel:{isFloating:false},tab:{...tab,signal,visible:host.open&&host.selected==='overview'}};
+}
 function App(){const host=React.useSyncExternalStore(sidebar.subscribe,sidebar.getSnapshot);return h(React.Fragment,null,
- h('header',null,h('span',null,'Implementation review'),h(ui.OverviewGate,{...common,openOverview:()=>sidebar.set({exists:true,open:true,selected:'overview'})})),
+ h('header',null,h('span',null,'Implementation review'),h(header.component,headerProps)),
  h('div',{className:'qa-frame'},h('main',null,'实际 Hub 组件 · 模拟侧栏容器 · 不修改真实会话'),host.exists?h('aside',{className:'qa-sidebar',style:{display:host.open?'flex':'none'},'aria-label':'侧边栏'},
   h('nav',{'aria-label':'侧边栏页签'},h('button',{'aria-pressed':host.selected==='overview',onClick:()=>sidebar.set({...host,selected:'overview'})},'子智能体'),h('button',{'aria-pressed':host.selected==='other',onClick:()=>sidebar.set({...host,selected:'other'})},'其他页签'),h('button',{onClick:()=>sidebar.set({...host,open:false})},'收起'),h('button',{onClick:()=>sidebar.set({exists:false,open:false,selected:'overview'})},'关闭页签')),
-  h('div',{className:'qa-sidebar-body',style:{display:host.selected==='overview'?'block':'none'}},h(ui.OverviewSidebar,{...common,useTabInfo})),host.selected==='other'?h('p',null,'其他侧栏内容'):null):null))}
+  h('div',{className:'qa-sidebar-body',style:{display:host.selected==='overview'?'block':'none'}},h(body.component,bodyProps)),host.selected==='other'?h('p',null,'其他侧栏内容'):null):null))}
 window.qa={calls,opened,state,status,sidebar,visibility,setOverview(value){overviewForm.set({status:'ready',value:{...overviewForm.getSnapshot().value,showAgentOverview:value}})},setFailure(value){fail=value},setReadDelay(value){readDelay=value},setEmpty(){state.set({phase:'ready',byId:{},projectionsBySession:{root:ready({subagentCatalog:[],agentTeam:{members:[],tasks:[]}})}})}};
 ReactDOM.createRoot(document.getElementById('root')).render(h(React.StrictMode,null,h(App)));
 </script></html>`
