@@ -40,9 +40,12 @@ for (const path of ['hero.webp', 'settings.webp', 'role-editor.webp', 'models.we
 }
 const screenshots = JSON.parse(readFileSync(resolve(root, 'packages/subagent-hub/screenshots.json'), 'utf8'))
 assert.ok(Array.isArray(screenshots) && screenshots.length > 0, 'storefront screenshots must be a nonempty list')
+// Compatibility builds reuse the upstream release's images, not a fork tag.
+const screenshotVersion = pkg['x-compat']?.upstreamVersion ?? pkg.version
+assert.equal(screenshotVersion, pkg.version.split('+')[0], 'screenshots must match the upstream release')
+const prefix = `https://raw.githubusercontent.com/ccsert/dsh-subagent-hub/v${screenshotVersion}/`
 for (const url of screenshots) {
-  const prefix = `https://raw.githubusercontent.com/ccsert/dsh-subagent-hub/v${pkg.version}/`
-  if (!url.startsWith(prefix)) problems.push(`storefront screenshot must pin v${pkg.version}: ${url}`)
+  if (!url.startsWith(prefix)) problems.push(`storefront screenshot must pin v${screenshotVersion}: ${url}`)
   else if (!existsSync(resolve(root, url.slice(prefix.length)))) problems.push(`missing storefront screenshot: ${url}`)
 }
 assert.equal(readFileSync(resolve(root, 'LICENSE'), 'utf8'), readFileSync(resolve(root, 'packages/subagent-hub/LICENSE'), 'utf8'), 'packaged MIT license must match the root')

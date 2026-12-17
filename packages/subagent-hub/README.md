@@ -3,17 +3,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ccsert/dsh-subagent-hub/releases/tag/v0.14.0"><img src="https://img.shields.io/badge/version-0.14.0-66c8ab" alt="Version 0.14.0"></a>
+  <img src="https://img.shields.io/badge/version-0.14.0%2B0.2-66c8ab" alt="Version 0.14.0+0.2">
   <a href="https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
-  <a href="https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/docs/install.md"><img src="https://img.shields.io/badge/DSH_SDK-0.2.2--rc.1-7087ad" alt="Tested with DSH SDK 0.2.2-rc.1"></a>
-  <a href="https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/CONTRIBUTING.md"><img src="https://img.shields.io/badge/development-316_unit-66c8ab" alt="316 development unit tests verified"></a>
+  <img src="https://img.shields.io/badge/DSH-0.3.0--rc.2-7087ad" alt="DSH 0.3.0-rc.2">
 </p>
 
 <p align="center"><a href="https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/README.md">简体中文</a> · <b>English</b></p>
 
 # Subagent Hub
 
-Version 0.14.0 supports native named delegation on rc.2 and improves Settings and the agent overview. See the [rc.2 compatibility and verification notes](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/docs/compatibility-rc2.md).
+**0.14.0+0.2** targets DSH **0.3.0-rc.2** and fixes the **Agents** button so it can close the overview. The rc.1 and rc.2 notes, screenshots and historical checks below refer to upstream 0.14.0 on DSH 0.2.2.
 
 **Roles, model selection context, and route boundaries for official DeepSeek Harness subagents.** Give the main agent useful reviewer, tester, or research roles; manage allowed models in Settings; inspect the most recent model request from a child conversation.
 
@@ -21,7 +20,7 @@ Uses official `subagent` / `subagent_fork` dispatch, Agent Presets, and conversa
 
 **Cross-model collaboration:** rc.2 uses native `subagent` / `subagent_fork`; `name` identifies the member and `agent_preset` selects the role. rc.1 retains `hub_spawn_teammate`. The real Qoder checks are historical 0.13.0 evidence. See [Team model routing](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/docs/team-model-routing.md).
 
-[Install](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/docs/install.md) · [Download a release](https://github.com/ccsert/dsh-subagent-hub/releases/latest) · [Configuration example](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/examples/subagent-hub.yml) · [Changelog](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/CHANGELOG.md) · [Contribute](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/CONTRIBUTING.md)
+[Install](#quick-start) · [Upstream releases](https://github.com/ccsert/dsh-subagent-hub/releases/latest) · [Configuration example](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/examples/subagent-hub.yml) · [Upstream changelog](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/CHANGELOG.md) · [Contribute](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/CONTRIBUTING.md)
 
 ## Features
 
@@ -72,19 +71,19 @@ These are the actual plugin components rendered with demo data. They contain no 
 
 ## Quick start
 
-Development verification used isolated **`@deepseek-ai/dsh` 0.2.2-rc.1 and 0.2.2-rc.2** SDKs; the final release archive SDK gate is checked separately. Configure a working model provider in DSH first.
+Configure a working model provider in DSH 0.3.0-rc.2 first. Keep `&path:packages/subagent-hub` when using a Git dependency. For a local archive, follow these steps.
 
-1. Download `dsh-subagent-hub-0.14.0.tgz` from [Releases](https://github.com/ccsert/dsh-subagent-hub/releases/latest).
+1. Run `npm pack --ignore-scripts` in `packages/subagent-hub` in the compatibility checkout.
 2. Install it from the target profile directory:
 
    ```bash
-   pnpm add /absolute/path/to/dsh-subagent-hub-0.14.0.tgz
+   pnpm add /absolute/path/to/dsh-subagent-hub-0.14.0+0.2.tgz
    ```
 
 3. **Append** `"dsh-subagent-hub"` to `dsh.profile.bundles` in that profile's package manifest. Preserve existing bundles and restart DSH to load the plugin code.
 4. Open **Settings → Subagent Hub**, select models already available in your DSH, and add a role. Enable **Manage the official delegation settings** if you want Hub to synchronize the official allowlists. Save, then start a new conversation.
 
-Git checkout installation, profile locations, upgrades, and removal are covered in the [installation guide](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/docs/install.md). The package is published as [dsh-subagent-hub](https://www.npmjs.com/package/dsh-subagent-hub); fixed GitHub release archives are also available. The Team/inheritance guard requires 0.10.2 or newer.
+This compatibility package is private. npm and upstream GitHub Releases distribute the upstream builds.
 
 ## Configuration assistant
 
@@ -199,7 +198,7 @@ bash test.sh           # real DSH integration in a temporary DSH_HOME
 npm run pack:check     # inspect the distributable archive
 ```
 
-Development verification passed **316 unit tests**, 26 Settings and 18 overview browser component checks. Earlier isolated-SDK verification included 43+7 rc.2 and 97 rc.1 assertions and both SDK slot checks, with model streams intercepted. The final release archive SDK gate is checked separately. The 19 real Qoder checks are historical 0.13.0 evidence. Browser checks used actual component fixtures; they do not establish acceptance of the user GUI or mobile layout. See [rc.2 compatibility and verification](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/docs/compatibility-rc2.md).
+Overview tests cover session changes, preserving other tabs and closing a floating overview. The browser fixture simulates the sidebar. The 316 unit tests and isolated SDK results belong to the [upstream 0.14.0 archive verification](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/docs/compatibility-rc2.md#0140-最终归档门禁2026-11-12).
 
 Issues and PRs are welcome. Read [CONTRIBUTING](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/CONTRIBUTING.md), the [design notes](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/docs/design.md), and the [release guide](https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/docs/releasing.md). The previous v0.3.0 architecture remains available at its tag.
 

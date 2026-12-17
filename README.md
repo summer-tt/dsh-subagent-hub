@@ -3,17 +3,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ccsert/dsh-subagent-hub/releases/tag/v0.14.0"><img src="https://img.shields.io/badge/version-0.14.0-66c8ab" alt="Version 0.14.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.14.0%2B0.2-66c8ab" alt="Version 0.14.0+0.2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
-  <a href="docs/install.md"><img src="https://img.shields.io/badge/DSH_SDK-0.2.2--rc.1-7087ad" alt="Tested with DSH SDK 0.2.2-rc.1"></a>
-  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/development-316_unit-66c8ab" alt="316 development unit tests verified"></a>
+  <a href="docs/install.md"><img src="https://img.shields.io/badge/DSH-0.3.0--rc.2-7087ad" alt="DSH 0.3.0-rc.2"></a>
 </p>
 
 <p align="center"><b>简体中文</b> · <a href="README.en.md">English</a></p>
 
 # Subagent Hub
 
-0.14.0 支持 rc.2 原生具名委派，并改进设置页和子智能体总览。详见 [rc.2 兼容与验收](docs/compatibility-rc2.md)。
+**0.14.0+0.2** 适用于 DSH **0.3.0-rc.2**，修复了会话标题栏的“子智能体”按钮无法关闭总览的问题。下文的 rc.1、rc.2 说明、截图和历史验收来自上游 0.14.0，针对 DSH 0.2.2 系列。
 
 给 DeepSeek Harness 的官方子 agent 补上**角色、模型选择信息和路由边界**。主 agent 可以找到适合的审查、测试或调研角色；你可以在设置里维护允许的模型，并在子会话中查看最近请求用了哪个模型。
 
@@ -21,7 +20,7 @@
 
 **跨模型协作：** rc.2 使用原生 `subagent` / `subagent_fork`；`name` 是成员身份，`agent_preset` 是角色。rc.1 保留 `hub_spawn_teammate`。0.13.0 的真实 Qoder 验证属于历史记录，详见 [Team 模型路由](docs/team-model-routing.md)。
 
-[安装](docs/install.md) · [下载 Release](https://github.com/ccsert/dsh-subagent-hub/releases/latest) · [配置示例](examples/subagent-hub.yml) · [变更记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
+[安装](docs/install.md#dsh-030-rc2-兼容版) · [上游 Release](https://github.com/ccsert/dsh-subagent-hub/releases/latest) · [配置示例](examples/subagent-hub.yml) · [变更记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 
 ## 可以做什么
 
@@ -81,19 +80,19 @@
 
 ## 快速开始
 
-开发验证使用 **`@deepseek-ai/dsh` 0.2.2-rc.1 和 0.2.2-rc.2** 隔离 SDK；最终发布归档的 SDK 门禁另行核对。先在 DSH 中配置好可以调用的模型供应商。
+先在 DSH 0.3.0-rc.2 中配置好可以调用的模型供应商。使用 Git 依赖时保留 `&path:packages/subagent-hub`。本地打包安装按以下步骤操作。
 
-1. 在 [Release](https://github.com/ccsert/dsh-subagent-hub/releases/latest) 下载 `dsh-subagent-hub-0.14.0.tgz`。
+1. 在兼容版的 `packages/subagent-hub` 目录运行 `npm pack --ignore-scripts`。
 2. 在目标 profile 目录安装归档：
 
    ```bash
-   pnpm add /absolute/path/to/dsh-subagent-hub-0.14.0.tgz
+   pnpm add /absolute/path/to/dsh-subagent-hub-0.14.0+0.2.tgz
    ```
 
 3. 向该 profile 的 `package.json` 中 `dsh.profile.bundles` **追加** `"dsh-subagent-hub"`，保留原有 bundle；重启 DSH 加载插件代码。
 4. 打开 **设置 → 子代理中枢**，添加已有供应商中的模型和角色。需要插件同步官方委派白名单时，开启 **托管官方委派配置** 并保存，再开始一个新会话。
 
-也可从仓库检出安装。profile 定位、完整步骤、升级与卸载见[安装指南](docs/install.md)。npm 包已发布为 [dsh-subagent-hub](https://www.npmjs.com/package/dsh-subagent-hub)，也可使用固定版本的 GitHub Release 归档。Team/继承路由修复需要 0.10.2 或更高版本。
+兼容版的 Git 依赖和归档说明见[《安装与升级》兼容版一节](docs/install.md#dsh-030-rc2-兼容版)。npm 与上游 GitHub Release 提供的是上游版本。
 
 ## 配置助手
 
@@ -211,7 +210,7 @@ bash test.sh           # 真实 DSH 运行时集成验证，使用临时 DSH_HOM
 npm run pack:check     # 检查将交付的 npm 格式归档
 ```
 
-开发验证通过 **316 项单测**，以及设置页 26 项、总览 18 项浏览器组件检查。此前隔离 SDK 验证包含 rc.2 的 43+7 项、rc.1 的 97 项断言及两套 SDK 插槽回归；模型流由 fixture 拦截。最终发布归档的 SDK 门禁另行核对。0.13.0 的真实 Qoder 19 项属于历史验证。浏览器检查使用实际组件 fixture，不代表用户 GUI 或移动端验收；详见 [rc.2 兼容与验收](docs/compatibility-rc2.md)。
+兼容版的总览回归覆盖会话切换、其他页签保留和浮窗关闭。浏览器组件测试使用模拟侧栏。上游 0.14.0 的 316 项单测与隔离 SDK 验收记录见[《rc.2 兼容性与验收》最终归档门禁](docs/compatibility-rc2.md#0140-最终归档门禁2026-11-12)。
 
 欢迎通过 [Issues](https://github.com/ccsert/dsh-subagent-hub/issues) 报告问题或提交 PR。架构、验证环境和发版步骤见 [CONTRIBUTING](CONTRIBUTING.md)、[设计说明](docs/design.md)和[发布指南](docs/releasing.md)。v0.3.0 的旧架构保留在对应 tag 中。
 

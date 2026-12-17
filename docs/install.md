@@ -1,5 +1,11 @@
 # 安装与升级
 
+## DSH 0.3.0-rc.2 兼容版
+
+`0.14.0+0.2` 是私有兼容包。使用 Git 依赖时，固定到 `summer-tt/dsh-subagent-hub` 的发布 tag 或完整 commit，保留 `&path:packages/subagent-hub`。核对锁文件中的 commit 和包清单中的完整版本。使用本地归档时，在该版本的 `packages/subagent-hub` 目录执行 `npm pack --ignore-scripts`，生成 `dsh-subagent-hub-0.14.0+0.2.tgz`。
+
+## 上游 0.14.0 的安装说明
+
 插件已发布到 [npm](https://www.npmjs.com/package/dsh-subagent-hub)，也通过 [GitHub Releases](https://github.com/ccsert/dsh-subagent-hub/releases/latest) 提供固定归档。Team 与继承路由守卫需要 0.10.2 或更高版本。
 
 0.14.0 的最低要求是 **`@deepseek-ai/dsh` 0.2.2-rc.1**，本版最终归档已分别通过 rc.1 和 rc.2 隔离 SDK 验收。Desktop rc.2 的本地开发安装件另有实际页面与配置保留验收记录，见 [兼容性说明](compatibility-rc2.md)。插件使用官方 Agent Presets、模型选择和会话投影接口。先在 DSH 中配置并验证要使用的模型供应商。

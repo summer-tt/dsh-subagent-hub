@@ -1,5 +1,11 @@
 # Release guide
 
+## Private compatibility builds
+
+For `0.14.0+0.2` on DSH `0.3.0-rc.2`, keep `private: true` and run `npm pack --ignore-scripts` in `packages/subagent-hub`. Verify the complete version in `dsh-subagent-hub-0.14.0+0.2.tgz` and its embedded manifest. Git dependencies must retain `&path:packages/subagent-hub`. Keep the upstream screenshots pinned to `x-compat.upstreamVersion`. The public release instructions below apply only to upstream builds.
+
+## Upstream releases
+
 The package is distributed through npm and GitHub Releases with an npm-format archive and SHA-256 checksum. The package does not require a build step. Publish the exact checked archive to both channels; ordinary npm publication requires its account authentication challenge.
 
 ## Before cutting a version
