@@ -1,6 +1,6 @@
 {
   "name": "dsh-subagent-hub",
-  "version": "0.14.0+0.2",
+  "version": "0.14.0+0.3",
   "description": "Named roles, model route guards, native configuration, and request-model visibility for official DeepSeek Harness subagents.",
   "icon": "./icon.svg",
   "license": "MIT",
@@ -47,7 +47,7 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "0.3.0-rc.2"
+    "@deepseek-ai/dsh": "0.3.0-rc.4"
   },
   "dependencies": {
     "js-yaml": "^4.1.0",
@@ -74,6 +74,6 @@
   "x-compat": {
     "upstreamVersion": "0.14.0",
     "integrity": "sha512-XhSiNd9KAxayYPDoZr0SYMCOnXqMfWV1f9qgNg4fHr/wSXRuwwkgVxnxFvE9oEur33ORVA/Bi9dcc7TR4MDiMg==",
-    "dsh": "0.3.0-rc.2"
+    "dsh": "0.3.0-rc.4"
   }
 }
