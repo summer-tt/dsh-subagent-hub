@@ -2,12 +2,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { setImmediate } from 'node:timers/promises'
 import vm from 'node:vm'
 const require = createRequire(import.meta.url)
 const React = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
 let entry
 vm.runInNewContext(readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8'), {
+  AbortController,
   window: { __ModuleLoader__: { load(value) { entry = value } } },
 })
 const ui = entry.factory(id => id === 'react' ? React : {})
@@ -48,6 +50,231 @@ test('runtime status wins over summary, unknown does not imply completion', () =
   assert.equal(data.rows[2].status, 'inactive')
   assert.equal(data.rows[2].duration, 1100)
 })
+
+const ended = time => ({ pending: [], last: time, end: { kind: 'completed', time } })
+const sequenced = values => ({ ok: true, value: { kind: 'sequenced', asOfSeq: 12, values } })
+function reconnect(count = 1) {
+  const ids = Array.from({ length: count }, (_, i) => `child-${i}`)
+  const state = { byId: {}, projectionsBySession: {
+    root: ready({ subagentCatalog: ids.map(id => ({ id, mode: 'continuable' })) }),
+  } }
+  const statuses = new Map()
+  for (const id of ids) {
+    state.byId[id] = { running: true }
+    state.projectionsBySession[id] = ready({ subagentHubActivity: ended(1000) })
+  }
+  const view = (checks, now = 1000 + ui.STALL_MS) => ui.overviewData('root', state, statuses, now, checks?.getSnapshot())
+  return { state, statuses, ids, view, child: state.projectionsBySession[ids[0]].values }
+}
+
+test('reconnect verifies only stale conflicts, and an old end proves neither idleness nor a stall', async () => {
+  const { state, statuses, ids, view } = reconnect(3)
+  statuses.set(ids[0], { running: true })
+  state.byId[ids[0]].running = false
+  state.byId[ids[2]].agentAvailable = true
+  state.projectionsBySession[ids[1]].values.subagentHubActivity = state.projectionsBySession[ids[0]].values.subagentHubActivity
+  const calls = []
+  const checks = ui.createOverviewChecks(() => ({ async projections({ sessionId }) {
+    calls.push(sessionId)
+    return sequenced({ subagentHubActivity: ended(1000) })
+  } }))
+  assert.equal(view(checks, 999 + ui.STALL_MS).conflicts.size, 0)
+  const before = view(checks)
+  assert.equal(before.running, 3)
+  assert.equal(before.attention, 0)
+  for (const owner of ['header', 'panel', 'header']) checks.sync(owner, before.conflicts)
+  await setImmediate()
+  state.projectionsBySession[ids[0]].values.subagentHubActivity = ended(1000)
+  checks.sync('header', view(checks).conflicts)
+  assert.deepEqual(calls, ids)
+  const verified = view(checks)
+  assert.deepEqual(plain(verified.rows.map(row => row.status)), ['unknown', 'unknown', 'running'])
+  assert.equal(verified.running, 1)
+  assert.equal(verified.attention, 0)
+  for (const id of ids) statuses.set(id, { running: false })
+  assert.deepEqual(plain(view(checks).rows.map(row => row.status)), ['inactive', 'inactive', 'inactive'])
+  for (const owner of ['header', 'panel']) checks.sync(owner, view(checks).conflicts)
+  assert.equal(checks.getSnapshot().size, 0)
+  statuses.set(ids[0], { running: true })
+  assert.equal(view(checks).running, 1, 'a new start can precede turn/start')
+})
+
+test('a fresh turn restarts quiet time and a subsequent live activity supersedes the check', async () => {
+  const { view, child, statuses, ids } = reconnect()
+  const start = 1000 + ui.STALL_MS
+  const checks = ui.createOverviewChecks(() => ({ projections: () => sequenced({
+    subagentTiming: { settledMs: 100, active: { since: start, through: start } },
+    subagentHubActivity: { pending: [], last: start },
+  }) }))
+  checks.sync('header', view().conflicts)
+  await setImmediate()
+  assert.equal(view(checks).rows[0].lastActive, start)
+  assert.equal(view(checks).attention, 0)
+  assert.equal(view(checks, start + ui.STALL_MS).rows[0].stall.kind, 'quiet')
+  child.subagentTiming = { active: { since: start, through: start + 100 } }
+  assert.equal(view(checks, start + ui.STALL_MS).attention, 0, 'local timing can advance first')
+  assert.equal(view(checks, start + 100 + ui.STALL_MS).rows[0].stall.kind, 'quiet')
+  child.subagentHubActivity = { last: start + 100, pending: [{ name: 'bash', since: start + 100 }] }
+  assert.equal(view(checks, start + 100 + ui.LONG_CALL_MS).rows[0].stall.kind, 'call')
+  statuses.set(ids[0], { running: false })
+  assert.equal(view(checks, start + 100 + ui.LONG_CALL_MS).attention, 0)
+})
+
+test('timing alone can identify a restart while an old end is still visible', async () => {
+  const { view } = reconnect()
+  const through = 1100 + ui.STALL_MS
+  const checks = ui.createOverviewChecks(() => ({ projections: () => sequenced({
+    subagentTiming: { settledMs: 100, active: { since: through - 100, through } },
+  }) }))
+  checks.sync('header', view().conflicts)
+  await setImmediate()
+  assert.equal(view(checks, through).rows[0].activity.end.time, 1000)
+  assert.equal(view(checks, through).rows[0].lastActive, through)
+  assert.equal(view(checks, through).attention, 0)
+  assert.equal(view(checks, through + ui.STALL_MS).attention, 1)
+})
+
+test('unsupported, failed, unsequenced and stale checks cannot establish idleness or a stall', async () => {
+  const { view } = reconnect()
+  for (const remote of [() => undefined, () => { throw new Error('unmounted') },
+    () => ({ projections() { throw new Error('offline') } }),
+    () => ({ projections: () => ({ ok: false }) }),
+    () => ({ projections: () => ({ ok: true, value: { kind: 'migration-required', values: { subagentHubActivity: ended(1000) } } }) }),
+    () => ({ projections: () => sequenced({ subagentTiming: { active: { since: 300, through: 500 } } }) }),
+    () => ({ projections: () => sequenced({ subagentHubActivity: ended(999) }) }),
+  ]) {
+    const checks = ui.createOverviewChecks(remote)
+    checks.sync('panel', view().conflicts)
+    await setImmediate()
+    assert.equal(checks.getSnapshot().size, 0)
+    assert.equal(view(checks).running, 1)
+    assert.equal(view(checks).attention, 0)
+  }
+})
+
+test('conflict checks back off across a long outage and stop retrying after a fresh turn', async () => {
+  const { view } = reconnect()
+  let now = 0, calls = 0
+  const checks = ui.createOverviewChecks(() => ({ projections() {
+    calls++
+    return now < 1_800_000 ? { ok: false } : sequenced({ subagentHubActivity: { pending: [], last: now } })
+  } }), () => now)
+  for (const [time, expected] of [[0, 1], [14_999, 1], [15_000, 2], [44_999, 2], [45_000, 3],
+    [104_999, 3], [105_000, 4], [165_000, 5], [1_800_000, 6], [1_900_000, 6]]) {
+    now = time
+    for (const owner of ['header', 'panel']) checks.sync(owner, view().conflicts)
+    await setImmediate()
+    assert.equal(calls, expected, `at ${time} ms`)
+  }
+  assert.equal(view(checks, now).rows[0].lastActive, 1_800_000)
+})
+
+test('an optional capability can appear later and a hung request cannot overwrite its retry', async () => {
+  const { view } = reconnect()
+  const requests = []
+  let now = 0, lookups = 0
+  const checks = ui.createOverviewChecks(() => {
+    lookups++
+    if (now === 0) return undefined
+    return { projections: (_, signal) => new Promise(resolve => requests.push({ signal, resolve })) }
+  }, () => now)
+  const tick = time => { now = time; checks.sync('header', view().conflicts) }
+  tick(0)
+  tick(14_999)
+  assert.equal(lookups, 1)
+  tick(15_000)
+  tick(44_999)
+  assert.equal(requests[0].signal.aborted, false)
+  tick(45_000)
+  assert.equal(requests[0].signal.aborted, true)
+  tick(60_000)
+  requests[1].resolve(sequenced({ subagentHubActivity: { last: 60_000, pending: [] } }))
+  requests[0].resolve(sequenced({ subagentHubActivity: ended(1000) }))
+  await setImmediate()
+  assert.equal(view(checks).rows[0].lastActive, 60_000)
+})
+
+test('failed team checks retry in bounded batches even with two observers', async () => {
+  const { view, ids } = reconnect(8)
+  let now = 0
+  const calls = []
+  const checks = ui.createOverviewChecks(() => ({ projections({ sessionId }) { calls.push(sessionId); return { ok: false } } }), () => now)
+  for (now of [0, 15_000, 16_000, 18_000]) {
+    for (const owner of ['header', 'panel']) {
+      checks.sync(owner, view().conflicts)
+      await setImmediate()
+    }
+    assert.equal(calls.length, now === 0 ? 8 : now === 18_000 ? 16 : 12)
+  }
+  assert.deepEqual(calls, [...ids, ...ids])
+})
+
+test('scope disposal cancels pending checks before React cleanup and blocks late writes and reads', async () => {
+  const { view } = reconnect(8)
+  const requests = [], cleanups = []
+  let checks, updates = 0
+  ui.registerOverview({ configForms: { get() {} }, inject: (_, apply) => apply({
+    get(key) { return key === 'remote.session' ? { projections: (_, signal) => new Promise(resolve => requests.push({ resolve, signal })) } : undefined },
+    sidebarRightTabs: { register() {} }, effect: fn => cleanups.push(fn()),
+    slots: { inject: (_, fn) => fn(), register(options) { if (options.name === ui.OVERVIEW_SLOT) checks = options.inject('root').overviewChecks } },
+  }) }, key => key)
+  checks.subscribe(() => updates++)
+  checks.sync('header', view().conflicts)
+  for (const cleanup of cleanups.reverse()) cleanup?.()
+  for (const request of requests) {
+    assert.equal(request.signal.aborted, true)
+    request.resolve(sequenced({ subagentHubActivity: ended(1000) }))
+  }
+  await setImmediate()
+  checks.sync('header', view().conflicts)
+  assert.equal(requests.length, 4)
+  assert.equal(updates, 0)
+  assert.equal(checks.getSnapshot().size, 0)
+})
+
+test('both observers can move to a new end while an older RPC is outstanding', async () => {
+  const { child, view } = reconnect()
+  const requests = []
+  const checks = ui.createOverviewChecks(() => ({ projections: (_, signal) => new Promise(resolve => requests.push({ resolve, signal })) }))
+  for (const owner of ['header', 'panel']) checks.sync(owner, view().conflicts)
+  child.subagentHubActivity = ended(2000)
+  const conflicts = view(checks, 2000 + ui.STALL_MS).conflicts
+  for (const owner of ['header', 'panel']) checks.sync(owner, conflicts)
+  assert.equal(requests.length, 2)
+  assert.equal(requests[0].signal.aborted, true)
+  requests[1].resolve(sequenced({ subagentHubActivity: ended(2000) }))
+  requests[0].resolve(sequenced({ subagentHubActivity: { last: 1500, pending: [] } }))
+  await setImmediate()
+  assert.equal(checks.getSnapshot().size, 1)
+  assert.equal(view(checks, 2000 + ui.STALL_MS).rows[0].status, 'unknown')
+  checks.sync('header')
+  assert.equal(checks.getSnapshot().size, 1)
+  checks.sync('panel')
+  assert.equal(checks.getSnapshot().size, 0)
+})
+
+test('large-team checks only read conflicts, bound concurrency and cancel the pending queue', async () => {
+  const { view, state, ids, statuses } = reconnect(30)
+  state.projectionsBySession[ids[0]].values.subagentHubActivity.approval = { since: 1000 }
+  statuses.set(ids[1], { running: true, pendingInteraction: {} })
+  state.projectionsBySession[ids[2]].values.subagentHubActivity.last++
+  state.projectionsBySession[ids[3]].values.subagentHubActivity.pending.push({ name: 'bash', since: 1000 })
+  const requests = []
+  const checks = ui.createOverviewChecks(() => ({ projections: ({ sessionId }, signal) => new Promise(resolve => requests.push({ sessionId, resolve, signal })) }))
+  for (let i = 0; i < 10; i++) checks.sync('header', view().conflicts)
+  assert.deepEqual(requests.map(request => request.sessionId), ids.slice(4, 8))
+  requests[0].resolve({ ok: false })
+  await setImmediate()
+  assert.equal(requests.length, 5)
+  checks.sync('header')
+  for (const request of requests) {
+    assert.equal(request.signal.aborted, true)
+    request.resolve({ ok: false })
+  }
+  await setImmediate()
+  assert.equal(requests.length, 5)
+})
+
 test('failed and provisioning teammates override stale running summaries', () => {
   const state = fixture()
   state.projectionsBySession.root.values.agentTeam.members.push({ id: 'c', name: 'Creating', role: 'teammate', phase: 'provisioning' })

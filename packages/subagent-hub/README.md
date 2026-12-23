@@ -3,16 +3,16 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.14.0%2B0.2-66c8ab" alt="Version 0.14.0+0.2">
+  <img src="https://img.shields.io/badge/version-0.14.0%2B0.4-66c8ab" alt="Version 0.14.0+0.4">
   <a href="https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/DSH-0.3.0--rc.2-7087ad" alt="DSH 0.3.0-rc.2">
+  <img src="https://img.shields.io/badge/DSH-0.3.0--rc.4-7087ad" alt="DSH 0.3.0-rc.4">
 </p>
 
 <p align="center"><a href="https://github.com/ccsert/dsh-subagent-hub/blob/v0.14.0/README.md">简体中文</a> · <b>English</b></p>
 
 # Subagent Hub
 
-**0.14.0+0.2** targets DSH **0.3.0-rc.2** and fixes the **Agents** button so it can close the overview. The rc.1 and rc.2 notes, screenshots and historical checks below refer to upstream 0.14.0 on DSH 0.2.2.
+**0.14.0+0.4** targets DSH **0.3.0-rc.4**. The rc.1 and rc.2 notes, screenshots and historical checks below refer to upstream 0.14.0 on DSH 0.2.2.
 
 **Roles, model selection context, and route boundaries for official DeepSeek Harness subagents.** Give the main agent useful reviewer, tester, or research roles; manage allowed models in Settings; inspect the most recent model request from a child conversation.
 
@@ -38,6 +38,8 @@ Uses official `subagent` / `subagent_fork` dispatch, Agent Presets, and conversa
 | **Agent overview** (optional) | A live header monitor: each child's task, current action, plan, report, model and effort, token use by route, and new-result and stall alerts; off by default |
 
 Click **Agents** in the session header to open the overview in the right sidebar or switch back to its tab. Click again to close the overview and collapse the sidebar. Other tabs stay open. If the overview is only visible in a floating panel, the button closes just that panel.
+
+After a reconnect, the overview uses the Host's running state for each member. If a running member's last recorded action is the end of a previous turn, the overview checks for new activity before raising a stall alert. A new turn can start before its first activity update arrives. Time spent idle between turns does not count toward the new turn's stall alert. The header and sidebar share each check. If the Host is unavailable, the overview retries after 15 seconds, then 30 seconds, then once a minute while the conflict persists.
 
 The default Usage analysis groups by the public preset projection, with input/cache/output tokens, retry coverage, and actual request routes. Configuration comparisons are informational: explicit overrides or later configuration changes can explain differences. Missing usage stays unknown, estimates are labeled, and incomplete route records are disclosed.
 
@@ -71,13 +73,13 @@ These are the actual plugin components rendered with demo data. They contain no 
 
 ## Quick start
 
-Configure a working model provider in DSH 0.3.0-rc.2 first. Keep `&path:packages/subagent-hub` when using a Git dependency. For a local archive, follow these steps.
+Configure a working model provider in DSH 0.3.0-rc.4 first. Keep `&path:packages/subagent-hub` when using a Git dependency. For a local archive, follow these steps.
 
 1. Run `npm pack --ignore-scripts` in `packages/subagent-hub` in the compatibility checkout.
 2. Install it from the target profile directory:
 
    ```bash
-   pnpm add /absolute/path/to/dsh-subagent-hub-0.14.0+0.2.tgz
+   pnpm add /absolute/path/to/dsh-subagent-hub-0.14.0+0.4.tgz
    ```
 
 3. **Append** `"dsh-subagent-hub"` to `dsh.profile.bundles` in that profile's package manifest. Preserve existing bundles and restart DSH to load the plugin code.
