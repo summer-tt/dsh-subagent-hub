@@ -18,13 +18,20 @@ const source = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
 const sandbox = { Service, z: schema, buildCatalog, promptSection, ...guards, ...policy, ...official, setTimeout, clearTimeout }
 vm.runInNewContext(source + '\nglobalThis.Host = SubagentHub', sandbox)
 
-const parent = { id: 'parent', session: { header: { id: 'parent' } } }
-const child = (id, status = 'running', owner = parent, parentId = parent.id) => ({
-  id, status, owner, session: { header: { id, parentSession: parentId } },
+const parent = {
+  id: 'parent', session: { header: { id: 'parent' } },
+  model: { current: () => ({ provider: 'p', model: 'm' }) },
+}
+const child = (id, status = 'running', parentId = parent.id) => ({
+  id, status, session: { header: { id, parentSession: parentId } },
 })
-function hubWith(children, { legacy = false } = {}) {
+const definition = {
+  name: 'subagent',
+  parameters: { properties: { name: {}, provider: {}, model: {}, reasoning_effort: {}, agent_preset: {} } },
+}
+function hubWith(children, { ownership = false } = {}) {
   const registry = { list: () => children }
-  if (!legacy) registry.isOwnedBy = (id, owner) => children.some(agent => agent.id === id && agent.owner === owner)
+  if (ownership) registry.isOwnedBy = (id, owner) => children.some(agent => agent.id === id && agent.owner === owner)
   const hub = Object.create(sandbox.Host.prototype)
   Object.defineProperty(hub, 'ctx', { value: {
     get: name => name === 'agents' ? registry : name === 'tools' ? { get: () => ({ parameters: { properties: {} } }) } : undefined,
@@ -41,10 +48,10 @@ test('an idle resident child releases the per-parent execution slot without an a
   const hub = hubWith([resident])
   assert.equal(hub.runningChildren(parent), 0)
   let admitted = false
-  await hub.preExecute({ name: 'subagent', arguments: {}, agent: parent }, () => { admitted = true })
+  await hub.preExecute({ name: 'subagent', arguments: {}, agent: parent, definition }, () => { admitted = true })
   assert.equal(admitted, true)
   resident.status = 'running'
-  const blocked = await hub.preExecute({ name: 'subagent', arguments: {}, agent: parent }, () => assert.fail('running child must occupy its slot'))
+  const blocked = await hub.preExecute({ name: 'subagent', arguments: {}, agent: parent, definition }, () => assert.fail('running child must occupy its slot'))
   assert.equal(blocked.kind, 'deny')
   resident.status = 'idle'
   assert.equal(hub.runningChildren(parent), 0)
@@ -63,12 +70,14 @@ test('running children discovered after plugin reload or cold resume count witho
 
 test('runtime ownership excludes unrelated agents even if durable lineage names the caller', () => {
   const other = { id: 'other' }
-  const hub = hubWith([child('ours'), child('foreign', 'running', other), child('idle', 'idle')])
+  const owned = (agent, owner) => ({ ...agent, owner })
+  const hub = hubWith([owned(child('ours'), parent), owned(child('foreign'), other), owned(child('idle', 'idle'), parent)],
+    { ownership: true })
   assert.equal(hub.runningChildren(parent), 1)
   assert.equal(hub.runningChildren(other), 1)
 })
 
-test('older agent registries use exact direct-child lineage when ownership queries are absent', () => {
-  const hub = hubWith([child('ours'), child('nested', 'running', parent, 'different-parent')], { legacy: true })
+test('registries without ownership queries use exact direct-child lineage', () => {
+  const hub = hubWith([child('ours'), child('nested', 'running', 'different-parent')])
   assert.equal(hub.runningChildren(parent), 1)
 })

@@ -2900,8 +2900,16 @@ button.sah-usage-tile{cursor:pointer}
       }
       return root
     }
+    function endedActivity(activity) {
+      return Number.isFinite(activity?.end?.time) && activity.last === activity.end.time
+        && Array.isArray(activity.pending) && activity.pending.length === 0 && !activity.approval
+    }
+    function newerTurn(active, endTime) {
+      return Number.isFinite(active?.since) && active.since >= endTime
+        && Number.isFinite(active.through) && active.through >= active.since
+    }
     /** Discover descendants only through each parent's durable catalog, with exact direct-parent addresses. */
-    function overviewData(rootId, state, statuses, now = Date.now()) {
+    function overviewData(rootId, state, statuses, now = Date.now(), checks) {
       const snapshots = state?.projectionsBySession ?? {}
       const summaries = state?.byId ?? {}
       const snapshot = snapshots[rootId]
@@ -2909,6 +2917,7 @@ button.sah-usage-tile{cursor:pointer}
       const catalog = values.subagentCatalog
       const team = values.agentTeam
       const members = new Map()
+      const conflicts = new Map()
       const issues = []
       let treeLimited = false
       const queue = [{ parentId: rootId, parentPath: '', depth: 1 }]
@@ -2940,18 +2949,35 @@ button.sah-usage-tile{cursor:pointer}
       const rows = [...members.values()].map(member => {
         const child = snapshots[member.id]
         const projected = projectionValues(state, member.id)
-        const running = statuses?.get(member.id)?.running ?? summaries[member.id]?.running
-        const timing = projected.subagentTiming
+        const runtime = statuses?.get(member.id)
+        const summary = summaries[member.id]
+        let running = runtime?.running ?? summary?.running
+        let timing = projected.subagentTiming
+        let activity = projected[ACTIVITY_PROJECTION] ?? undefined
+        // A continuable child may be starting again before turn/start reaches the projection.
+        // The old end is neither evidence of current idleness nor the new turn's quiet clock.
+        if (running === true && endedActivity(activity) && !timing?.active && !runtime?.pendingInteraction
+          && member.phase !== 'failed' && member.phase !== 'provisioning'
+          && ['one-shot', 'continuable'].includes(member.mode) && now - activity.last >= STALL_MS) {
+          const key = JSON.stringify([member.id, activity.last, activity.end.kind])
+          conflicts.set(key, { id: member.id, end: activity.end })
+          const check = checks?.get(key)
+          if (check?.active) {
+            timing = check.timing ?? timing
+            activity = check.activity ?? activity
+          } else if (check && summary?.agentAvailable === undefined) running = undefined
+        }
         const status = member.phase === 'failed' ? 'failed' : member.phase === 'provisioning' ? 'provisioning'
           : running === true ? 'running' : running === undefined ? 'unknown'
           : member.kind === 'team' ? 'inactive'
           : member.mode === 'one-shot' && timing?.lastTurnCompleted === true ? 'completed'
           : timing?.lastTurnCompleted === false ? 'interrupted' : 'inactive'
-        const activity = projected[ACTIVITY_PROJECTION] ?? undefined
-        const lastActive = activity?.last ?? timing?.active?.through
+        const ended = endedActivity(activity)
+        const restarted = ended && newerTurn(timing?.active, activity.last)
+        const lastActive = restarted ? timing.active.through : activity?.last ?? timing?.active?.through
         const when = lastActive ?? member.createdAt
         const recent = Number.isFinite(when) && now - when <= ATTENTION_WINDOW_MS
-        const stall = status === 'running' ? overviewStall(activity, lastActive, now) : undefined
+        const stall = status === 'running' && (!ended || restarted) ? overviewStall(activity, lastActive, now) : undefined
         const attention = activity?.approval !== undefined || stall !== undefined || ((status === 'failed' || status === 'interrupted') && recent)
         return { ...member, status, attention, stall, activity, model: modelBadgeData({ subagent: true }, projected.modelSelection),
           presetId: typeof projected.agentPreset === 'string' ? projected.agentPreset : undefined,
@@ -2967,7 +2993,7 @@ button.sah-usage-tile{cursor:pointer}
         if (row.error) issues.push({ id: row.id, message: row.error })
         if (row.readError) issues.push({ id: row.id, message: row.readError })
       }
-      return { rows, dispatch: values.subagentHubDispatch, tasks: (team?.tasks ?? []).filter(task => task.status !== 'deleted'), issues, treeLimited,
+      return { rows, conflicts, dispatch: values.subagentHubDispatch, tasks: (team?.tasks ?? []).filter(task => task.status !== 'deleted'), issues, treeLimited,
         depth: rows.reduce((max, row) => Math.max(max, row.depth), 0),
         teamAvailable: team !== undefined, catalogAvailable: Array.isArray(catalog),
         readState: snapshot?.state ?? (state?.phase === 'pending' ? 'loading' : 'idle'),
@@ -3143,6 +3169,111 @@ button.sah-usage-tile{cursor:pointer}
               || rank[a.status] - rank[b.status] || (b.lastActive ?? -1) - (a.lastActive ?? -1)
           return primary || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
         })
+    }
+    // refreshProjections skips ready entries. Only conflicting rows need a fresh Host read.
+    // Header and panel share each read until the last observer leaves or its evidence changes.
+    function createOverviewChecks(sessionRemote, clock = Date.now) {
+      const entries = new Map()
+      const listeners = new Set()
+      const active = new Set()
+      let snapshot = new Map()
+      let disposed = false
+      let checkRemoteAt = 0
+      let nextRetryBatch = 0
+      function publish(next) {
+        snapshot = next
+        for (const listener of listeners) listener()
+      }
+      // Reuse overview ticks for deadlines and retries. Long outages back off to one try per minute.
+      function failed(entry) {
+        entry.retryAt = clock() + BACKGROUND_REFRESH_MS * 2 ** Math.min(entry.attempts - 1, 2)
+      }
+      async function read(key, entry, remote) {
+        const { controller } = entry
+        try {
+          const result = await remote.projections({ sessionId: entry.id }, controller.signal)
+          const value = result?.ok && result.value
+          if (controller.signal.aborted || clock() >= entry.deadline) return
+          if (value?.kind !== 'sequenced' || !Number.isSafeInteger(value.asOfSeq) || value.asOfSeq < 0) return
+          const activity = value.values?.[ACTIVITY_PROJECTION]
+          const timing = value.values?.subagentTiming
+          if (timing?.active ? newerTurn(timing.active, entry.end.time)
+            : !activity?.end && Number.isFinite(activity?.last) && activity.last > entry.end.time) {
+            publish(new Map(snapshot).set(key, { active: true, timing, activity }))
+          } else if (!timing?.active && endedActivity(activity) && activity.end.kind === entry.end.kind && activity.last === entry.end.time) {
+            publish(new Map(snapshot).set(key, { active: false }))
+          }
+        } catch { /* An unavailable Host cannot establish a new turn or prove the child idle. */ }
+        finally {
+          if (active.delete(controller)) {
+            if (!snapshot.has(key)) failed(entry)
+            void Promise.resolve().then(() => drain())
+          }
+        }
+      }
+      function drain(retries = 0) {
+        const now = clock()
+        if (disposed || now < checkRemoteAt) return
+        let remote
+        for (const [key, entry] of entries) {
+          if (active.size >= 4) break
+          if (now < entry.retryAt || (entry.attempts && !retries)) continue
+          if (!remote) {
+            checkRemoteAt = now + BACKGROUND_REFRESH_MS
+            try {
+              remote = sessionRemote()
+              if (typeof remote?.projections !== 'function') return
+            } catch { return }
+            checkRemoteAt = 0
+          }
+          if (entry.attempts) {
+            retries--
+            nextRetryBatch = now + LIVE_REFRESH_MS
+            // Rotate after retry so a large offline team cannot starve later members.
+            entries.delete(key)
+            entries.set(key, entry)
+          }
+          entry.controller = new AbortController()
+          entry.attempts++
+          entry.retryAt = Infinity
+          entry.deadline = now + 30_000
+          active.add(entry.controller)
+          void read(key, entry, remote)
+        }
+      }
+      function sync(owner, conflicts = new Map()) {
+        if (disposed || (!conflicts.size && !entries.size)) return
+        let next
+        const now = clock()
+        for (const [key, entry] of entries) {
+          if (now >= entry.deadline && active.delete(entry.controller)) {
+            entry.controller.abort()
+            failed(entry)
+          }
+          if (conflicts.has(key)) continue
+          entry.owners.delete(owner)
+          if (entry.owners.size) continue
+          entries.delete(key)
+          active.delete(entry.controller)
+          entry.controller?.abort()
+          if (snapshot.has(key)) (next ??= new Map(snapshot)).delete(key)
+        }
+        if (next) publish(next)
+        for (const [key, conflict] of conflicts) {
+          if (!entries.has(key)) entries.set(key, { ...conflict, owners: new Set(), attempts: 0, retryAt: 0 })
+          entries.get(key).owners.add(owner)
+        }
+        drain(now >= nextRetryBatch ? 4 : 0)
+      }
+      function dispose() {
+        disposed = true
+        for (const controller of active) controller.abort()
+        active.clear()
+        entries.clear()
+        listeners.clear()
+        snapshot = new Map()
+      }
+      return { sync, dispose, getSnapshot: () => snapshot, subscribe(listener) { if (!disposed) listeners.add(listener); return () => listeners.delete(listener) } }
     }
     /** Read exactly the displayed catalog selection, rediscovering after each bounded batch. */
     async function refreshOverview(sessions, rootId, ids = [], cancelled = () => false) {
@@ -3725,7 +3856,7 @@ button.sah-usage-tile{cursor:pointer}
       try { globalThis.localStorage?.setItem(SEEN_KEY + rootId, String(time)) } catch {}
       return time
     }
-    function useAgentOverview({ sessionId, useSession, useSessions, useSessionStatus, sessions, openSession, names, remote, t, routes = [], visibility, tab, panel }) {
+    function useAgentOverview({ sessionId, useSession, useSessions, useSessionStatus, sessions, openSession, names, remote, t, routes = [], visibility, tab, panel, overviewChecks }) {
       const directParent = useSession(value => value.subagent?.address.parentSessionId)
       const state = useSessions(value => value)
       const rootId = overviewRoot(sessionId, directParent, state)
@@ -3737,7 +3868,11 @@ button.sah-usage-tile{cursor:pointer}
       const [busy, setBusy] = React.useState(false)
       const [errors, setErrors] = React.useState([])
       const generation = React.useRef(0)
-      const data = overviewData(rootId, state, statuses, now)
+      const observer = React.useRef({})
+      const checks = useSnapshot(overviewChecks, undefined)
+      const data = overviewData(rootId, state, statuses, now, checks)
+      React.useEffect(() => { overviewChecks?.sync(observer.current, data.conflicts) })
+      React.useEffect(() => () => overviewChecks?.sync(observer.current), [overviewChecks, rootId])
       // "New" = a report or finished turn after the last time the panel was looked at. Status
       // pushes arrive while closed even when digests are stale, so a running → stopped transition
       // observed meanwhile also counts.
@@ -3873,8 +4008,10 @@ button.sah-usage-tile{cursor:pointer}
     function registerOverview(ctx, t, names = createModelNames()) {
       ctx.inject(['sessions', 'uiWorkspace', 'sidebarRight', 'sidebarRightTabs'], scope => {
         const visibility = createOverviewVisibility()
+        const overviewChecks = createOverviewChecks(() => scope.get?.('remote.session'))
+        scope.effect(() => overviewChecks.dispose)
         const shared = () => ({ sessions: scope.sessions, openSession: address => scope.uiWorkspace.openSession(address),
-          overviewForm: ctx.configForms.get(ENTRY_ID), names, remote: ctx.remote, visibility })
+          overviewForm: ctx.configForms.get(ENTRY_ID), names, remote: ctx.remote, visibility, overviewChecks })
         scope.effect(() => scope.sidebarRightTabs.register({
           id: OVERVIEW_KIND, kind: OVERVIEW_KIND, title: () => t('overview.title'),
           guide: [{ id: 'overview', order: 40, title: () => t('overview.title'), description: () => t('overview.sidebarHint') }],
@@ -3917,7 +4054,7 @@ button.sah-usage-tile{cursor:pointer}
       apply,
       // Pure helpers, exported for tests only.
       AgentOverview, OverviewPanel, OverviewSidebar, OverviewGate, OverviewContent, OverviewMember, OverviewTasks, taskBoardState, taskBoardOwnerKey, taskBoardFilter, taskBoardOwner, taskBoardDependencies, overviewData, overviewFilter,
-      overviewDuration, overviewTokens, overviewTime, overviewRoot, overviewAnalytics, OverviewAnalysis, OVERVIEW_LIMIT, refreshOverview, registerOverview, OVERVIEW_SLOT, OVERVIEW_KIND, OVERVIEW_BODY_SLOT, createOverviewVisibility,
+      overviewDuration, overviewTokens, overviewTime, overviewRoot, overviewAnalytics, OverviewAnalysis, OVERVIEW_LIMIT, refreshOverview, registerOverview, OVERVIEW_SLOT, OVERVIEW_KIND, OVERVIEW_BODY_SLOT, createOverviewVisibility, createOverviewChecks,
       overviewSpan, overviewCount, ATTENTION_WINDOW_MS, overviewTreemap, usageTiles, usageStatus, usageVisible, STALL_MS, LONG_CALL_MS, overviewStall, overviewNews, overviewFresh, overviewUsage, overviewCacheRate, OverviewUsage, overviewPlan, overviewVoice, ACTIVITY_PROJECTION,
       overviewLocales: { en, zh }, OVERVIEW_CSS,
       ModelBadge,

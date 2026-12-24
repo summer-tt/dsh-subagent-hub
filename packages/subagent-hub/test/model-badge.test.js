@@ -173,7 +173,7 @@ test('a catalog face without a loader is tolerated instead of breaking the badge
 test('the catalog is read once per runtime and a failed read keeps the raw ids', async () => {
   const { createModelNames } = client()
   let calls = 0
-  const remote = { session: { modelCatalog: async () => { calls += 1; return { ok: true, value: { groups } } } } }
+  const remote = { models: { catalog: async () => { calls += 1; return { ok: true, value: { groups } } } } }
   const names = createModelNames()
   const seen = []
   names.subscribe(() => seen.push(names.getSnapshot().status))
@@ -188,13 +188,13 @@ test('the catalog is read once per runtime and a failed read keeps the raw ids',
 
   // A refused, throwing, empty, or absent catalog never invents a name.
   const refused = createModelNames()
-  await refused.load({ session: { modelCatalog: async () => ({ ok: false }) } })
+  await refused.load({ models: { catalog: async () => ({ ok: false }) } })
   assert.deepEqual(plain(refused.getSnapshot()), { status: 'unavailable', groups: [] })
   const throwing = createModelNames()
-  await throwing.load({ session: { modelCatalog: async () => { throw new Error('offline') } } })
+  await throwing.load({ models: { catalog: async () => { throw new Error('offline') } } })
   assert.equal(throwing.getSnapshot().status, 'unavailable')
   const empty = createModelNames()
-  await empty.load({ session: { modelCatalog: async () => ({ ok: true, value: { groups: [] } }) } })
+  await empty.load({ models: { catalog: async () => ({ ok: true, value: { groups: [] } }) } })
   assert.deepEqual(plain(empty.getSnapshot()), { status: 'unavailable', groups: [] })
   const absent = createModelNames()
   absent.load(undefined)

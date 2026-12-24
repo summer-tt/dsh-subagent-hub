@@ -1,5 +1,9 @@
 # 安装与升级
 
+## DSH 0.3.0-rc.4 兼容版
+
+`0.14.0+0.4` 适用于 DSH `0.3.0-rc.4`。使用 Git 依赖时，固定到 `summer-tt/dsh-subagent-hub` 已发布的兼容版 tag 或完整 commit，保留 `&path:packages/subagent-hub`。核对锁文件中的 commit 和包清单中的完整版本。使用本地归档时，在对应版本的 `packages/subagent-hub` 目录执行 `npm pack --ignore-scripts`，生成 `dsh-subagent-hub-0.14.0+0.4.tgz`。安装步骤见[《Subagent Hub》快速开始](../README.md#快速开始)。
+
 ## DSH 0.3.0-rc.2 兼容版
 
 `0.14.0+0.2` 是私有兼容包。使用 Git 依赖时，固定到 `summer-tt/dsh-subagent-hub` 的发布 tag 或完整 commit，保留 `&path:packages/subagent-hub`。核对锁文件中的 commit 和包清单中的完整版本。使用本地归档时，在该版本的 `packages/subagent-hub` 目录执行 `npm pack --ignore-scripts`，生成 `dsh-subagent-hub-0.14.0+0.2.tgz`。

@@ -181,7 +181,7 @@ test('settings separate roles, models and general, with the selected role ready 
   const form = { state: { status: 'ready', writable: true, revision: 7, value: saved() }, mutate: async () => true }
   const ctx = {
     remote: {
-      session: { modelCatalog: async () => ({ ok: true, value: { groups: catalogGroups(), failures: [] } }) },
+      models: { catalog: async () => ({ ok: true, value: { groups: catalogGroups(), failures: [] } }) },
       agentPresets: { list: async () => ({ ok: true, value: { presets: [{ id: 'standard', name: 'Standard' }] } }) },
     },
   }
@@ -497,7 +497,7 @@ test('sync success checks the model allowlist and actual registered role ids', (
 
 test('apply registers the dictionary, the row page, and a Settings section', () => {
   const { apply, inject, ROW_CONFIG_KEY, ENTRY_ID } = loadClient()
-  assert.deepEqual(plain(inject), ['slots', 'locale', 'configForms', 'remote', 'remote.session', 'remote.agentPresets'])
+  assert.deepEqual(plain(inject), ['slots', 'locale', 'configForms', 'remote', 'remote.models', 'remote.agentPresets'])
   assert.equal(ROW_CONFIG_KEY, 'dsh-subagent-hub#subagent-hub')
   assert.equal(ENTRY_ID, 'subagent-hub')
   const calls = { slots: [] }

@@ -3,24 +3,24 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.14.0%2B0.2-66c8ab" alt="Version 0.14.0+0.2"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.14.0%2B0.4-66c8ab" alt="Version 0.14.0+0.4"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
-  <a href="docs/install.md"><img src="https://img.shields.io/badge/DSH-0.3.0--rc.2-7087ad" alt="DSH 0.3.0-rc.2"></a>
+  <a href="docs/install.md"><img src="https://img.shields.io/badge/DSH-0.3.0--rc.4-7087ad" alt="DSH 0.3.0-rc.4"></a>
 </p>
 
 <p align="center"><a href="README.md">简体中文</a> · <b>English</b></p>
 
 # Subagent Hub
 
-**0.14.0+0.2** targets DSH **0.3.0-rc.2** and fixes the **Agents** button so it can close the overview. The rc.1 and rc.2 notes, screenshots and historical checks below refer to upstream 0.14.0 on DSH 0.2.2.
+**0.14.0+0.4** targets DSH **0.3.0-rc.4**. After a reconnect, the overview updates the running count using the Host's confirmed state. When a member starts again, idle time between turns no longer counts toward a stall alert. The rc.1 and rc.2 notes, screenshots and historical checks below refer to upstream 0.14.0 on DSH 0.2.2.
 
 **Roles, model selection context, and route boundaries for official DeepSeek Harness subagents.** Give the main agent useful reviewer, tester, or research roles; manage allowed models in Settings; inspect the most recent model request from a child conversation.
 
 Uses official `subagent` / `subagent_fork` dispatch, Agent Presets, and conversation UI. Keep your existing main-agent preset.
 
-**Cross-model collaboration:** rc.2 uses native `subagent` / `subagent_fork`; `name` identifies the member and `agent_preset` selects the role. rc.1 retains `hub_spawn_teammate`. The real Qoder checks are historical 0.13.0 evidence. See [Team model routing](docs/team-model-routing.md).
+**Cross-model collaboration.** Native `subagent` and `subagent_fork` use `name` to identify a member. Use `agent_preset` to select a role when the tool exposes it. Eligible Team Leads can also select a route with `hub_spawn_teammate`. See [Team model routing](docs/team-model-routing.md) for earlier release checks.
 
-[Install](docs/install.md#dsh-030-rc2-兼容版) · [Upstream releases](https://github.com/ccsert/dsh-subagent-hub/releases/latest) · [Configuration example](examples/subagent-hub.yml) · [Changelog](CHANGELOG.md) · [Contribute](CONTRIBUTING.md)
+[Install](docs/install.md#dsh-030-rc4-兼容版) · [Upstream releases](https://github.com/ccsert/dsh-subagent-hub/releases/latest) · [Configuration example](examples/subagent-hub.yml) · [Changelog](CHANGELOG.md) · [Contribute](CONTRIBUTING.md)
 
 ## Features
 
@@ -32,9 +32,9 @@ Uses official `subagent` / `subagent_fork` dispatch, Agent Presets, and conversa
 | **Per-session concurrency** | Limit child agents in each parent session, alongside DSH's global capacity |
 | **Native settings form** | Search, collapse, and reorder roles and models in separate Roles, Models and General tabs; filter models by provider |
 | **Configuration assistant** | Design roles and adjust settings in the Hub 配置助手 mode; preview changes and save to the same configuration as the settings page |
-| **Cross-model Team** | Native named delegation on rc.2; `hub_spawn_teammate` on rc.1 |
+| **Cross-model Team** | Use native named delegation or select a Hub route when the Lead has `hub_spawn_teammate` |
 | **Request model visibility** | Read the latest provider/model from the child header; expand for full IDs and recorded reasoning effort |
-| **Route reasoning effort** | Give each route a default `reasoning_effort`; when the main agent omits it, the Hub refuses with an exact retry, and explicit values win |
+| **Route reasoning effort** | Explicit `reasoning_effort` wins. When omitted, `hub_spawn_teammate` uses the route default. For native tools, Hub can request a retry when explicit selection is supported and authorized |
 | **Agent overview** (optional) | A live header monitor: each child's task, current action, plan, report, model and effort, token use by route, and new-result and stall alerts; off by default |
 
 Click **Agents** in the session header to open the overview in the right sidebar or switch back to its tab. Click again to close the overview and collapse the sidebar. Other tabs stay open. If the overview is only visible in a floating panel, the button closes just that panel.
@@ -71,19 +71,19 @@ These are the actual plugin components rendered with demo data. They contain no 
 
 ## Quick start
 
-Configure a working model provider in DSH 0.3.0-rc.2 first. Keep `&path:packages/subagent-hub` when using a Git dependency. For a local archive, follow these steps.
+Configure a working model provider in DSH 0.3.0-rc.4 first. Keep `&path:packages/subagent-hub` when using a Git dependency. For a local archive, follow these steps.
 
 1. Run `npm pack --ignore-scripts` in `packages/subagent-hub` in the compatibility checkout.
 2. Install it from the target profile directory:
 
    ```bash
-   pnpm add /absolute/path/to/dsh-subagent-hub-0.14.0+0.2.tgz
+   pnpm add /absolute/path/to/dsh-subagent-hub-0.14.0+0.4.tgz
    ```
 
 3. **Append** `"dsh-subagent-hub"` to `dsh.profile.bundles` in that profile's package manifest. Preserve existing bundles and restart DSH to load the plugin code.
 4. Open **Settings → Subagent Hub**, select models already available in your DSH, and add a role. Enable **Manage the official delegation settings** if you want Hub to synchronize the official allowlists. Save, then start a new conversation.
 
-See the [installation guide for the compatibility build](docs/install.md#dsh-030-rc2-兼容版). npm and upstream GitHub Releases distribute the upstream builds.
+See the [installation guide for DSH 0.3.0-rc.4](docs/install.md#dsh-030-rc4-兼容版). npm and upstream GitHub Releases distribute the upstream builds.
 
 ## Configuration assistant
 
@@ -132,7 +132,7 @@ Three settings make this work:
 
 1. **Tag the cheap routes.** Mark free or low-cost models `tags: [free, fast]` and state their purpose in `note`. This catalog is injected into the main agent's system prompt, which is how it picks a model.
 2. **Confine roles to cheap routes.** List only cheap routes in a named agent's `routes`. An out-of-range model is refused before dispatch, which saves money and stops a child from quietly using the expensive model.
-3. **Enable managed official settings, and configure at least one route.** With `manageOfficialSettings: true` plus a non-empty `routes` list, the plugin synchronizes `allowedAgentPresets` and the model allowlist into the official configuration. Whether the official `subagent` tool exposes `provider`/`model` depends on the preset fields the installed DSH ships (`modelSelection`/`modelDiscovery`; `modelSelectionSettings` on older versions); the plugin never invents them. Without managed settings or a manually maintained allowlist, or when the native independent tool exposes no model parameters, `subagent` follows its native inheritance rules. The Hub Team entry separately checks public capabilities and the current session allowlist.
+3. **Configure model access.** With `manageOfficialSettings: true` and a nonempty `routes` list, the plugin synchronizes `allowedAgentPresets` and the model allowlist. You can also manage these settings manually. The active preset determines whether the native tool exposes `provider` and `model`. Hub checks default and inherited routes against global and role limits.
 
 ```yaml
 - id: subagent-hub
@@ -162,7 +162,7 @@ Then simply tell the main agent:
 
 `maxConcurrent` caps how many children run at once, which is the concurrency gate on what this pattern can spend; the official global parallel capacity still applies.
 
-**Choose the tool for the runtime.** Use native `subagent` / `subagent_fork` on rc.2. On rc.1, use `hub_spawn_teammate` with an explicit Hub `route` and optional `role` for cross-model Team members.
+**Choose an available tool.** Use native `subagent` or `subagent_fork`. If the Lead has `hub_spawn_teammate`, pass a Hub `route` and an optional `role`. Both `fresh` and `fork` contexts use the selected route. The `fork` context also requires `subagent_fork` in the active preset.
 
 What this saves is **expensive-model tokens**, not total cost, and it does not fit every task:
 
@@ -173,6 +173,7 @@ What this saves is **expensive-model tokens**, not total cost, and it does not f
 
 ## Behavior to keep in mind
 
+- **Explicit selections use live authorization.** The Host reads the current allowlist on each delegation, including in existing sessions. If a request is refused, check `list_subagent_models` and the Hub route and role limits.
 - **rc.2 named and nested delegation.** `name` identifies a member; `agent_preset` selects a role. The standard fork schema inherits its model and role composition. Role presets retain existing base delegation rows without adding permissions, allowlists, or depth. The native default `maxDepth=1` rejects grandchildren; nested roles require sufficient host depth (for example 3) and valid `allowedAgentPresets` authorization in the base preset.
 - **rc.2 effort.** Explicit `provider`/`model` without effort uses the model default, even on the parent route. Hub route defaults require an explicit effort; when inherited effort differs, retry with provider, model and `reasoning_effort` together. Explicit overrides are allowed.
 

@@ -3,24 +3,24 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.14.0%2B0.2-66c8ab" alt="Version 0.14.0+0.2"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.14.0%2B0.4-66c8ab" alt="Version 0.14.0+0.4"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
-  <a href="docs/install.md"><img src="https://img.shields.io/badge/DSH-0.3.0--rc.2-7087ad" alt="DSH 0.3.0-rc.2"></a>
+  <a href="docs/install.md"><img src="https://img.shields.io/badge/DSH-0.3.0--rc.4-7087ad" alt="DSH 0.3.0-rc.4"></a>
 </p>
 
 <p align="center"><b>简体中文</b> · <a href="README.en.md">English</a></p>
 
 # Subagent Hub
 
-**0.14.0+0.2** 适用于 DSH **0.3.0-rc.2**，修复了会话标题栏的“子智能体”按钮无法关闭总览的问题。下文的 rc.1、rc.2 说明、截图和历史验收来自上游 0.14.0，针对 DSH 0.2.2 系列。
+**0.14.0+0.4** 适用于 DSH **0.3.0-rc.4**。重连后，总览依据 Host 确认的运行状态更新成员计数。成员再次启动时，上一轮结束后的空闲时间不计入新一轮的静默时长。下文的 rc.1、rc.2 说明、截图和历史验收来自上游 0.14.0，针对 DSH 0.2.2 系列。
 
 给 DeepSeek Harness 的官方子 agent 补上**角色、模型选择信息和路由边界**。主 agent 可以找到适合的审查、测试或调研角色；你可以在设置里维护允许的模型，并在子会话中查看最近请求用了哪个模型。
 
 沿用官方 `subagent` / `subagent_fork`、Agent Presets 和会话界面，安装后继续使用原来的主会话预设。
 
-**跨模型协作：** rc.2 使用原生 `subagent` / `subagent_fork`；`name` 是成员身份，`agent_preset` 是角色。rc.1 保留 `hub_spawn_teammate`。0.13.0 的真实 Qoder 验证属于历史记录，详见 [Team 模型路由](docs/team-model-routing.md)。
+**跨模型协作。** 原生 `subagent` 和 `subagent_fork` 用 `name` 标识成员。工具提供 `agent_preset` 时，可用它选择角色。符合条件的 Team Lead 还可以使用 `hub_spawn_teammate` 指定路由。早期版本的验证记录见 [Team 模型路由](docs/team-model-routing.md)。
 
-[安装](docs/install.md#dsh-030-rc2-兼容版) · [上游 Release](https://github.com/ccsert/dsh-subagent-hub/releases/latest) · [配置示例](examples/subagent-hub.yml) · [变更记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
+[安装](docs/install.md#dsh-030-rc4-兼容版) · [上游 Release](https://github.com/ccsert/dsh-subagent-hub/releases/latest) · [配置示例](examples/subagent-hub.yml) · [变更记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 
 ## 可以做什么
 
@@ -32,9 +32,9 @@
 | **会话并发上限** | 限制一个父会话同时运行的子 agent 数量，与官方全局容量同时生效 |
 | **原生配置表单** | 在 **设置 → 子代理中枢** 按角色、模型、常规分区配置；角色和模型支持搜索、折叠与排序，模型还可按供应商筛选 |
 | **配置助手模式** | 使用「Hub 配置助手」设计角色和调整设置，先预览再保存，界面与助手编辑同一份配置 |
-| **跨模型 Team** | rc.2 使用原生具名委派；rc.1 使用 `hub_spawn_teammate` |
+| **跨模型 Team** | 支持原生具名委派。Lead 可用 `hub_spawn_teammate` 时，还能按 Hub 路由创建成员 |
 | **请求模型可见** | 子会话标题栏显示最近请求的供应商与模型，展开读取完整 id 与推理强度 |
-| **路线推理强度** | 每条路线可设默认 `reasoning_effort`；主 agent 漏传时 Hub 拒绝并给出精确重试写法，显式值优先 |
+| **路由推理强度** | 显式传入的 `reasoning_effort` 优先。省略时，`hub_spawn_teammate` 采用路由默认值。原生工具支持并获准显式选模时，Hub 可提示补齐参数后重试 |
 | **子智能体总览**（可选） | 标题栏实时监控：每个子 agent 的任务、当前动作、计划、汇报、模型与推理强度，按路线的 Token 用量，新结果与可能卡住提醒；默认关闭 |
 
 ## 子智能体总览
@@ -80,19 +80,19 @@
 
 ## 快速开始
 
-先在 DSH 0.3.0-rc.2 中配置好可以调用的模型供应商。使用 Git 依赖时保留 `&path:packages/subagent-hub`。本地打包安装按以下步骤操作。
+先在 DSH 0.3.0-rc.4 中配置好可以调用的模型供应商。使用 Git 依赖时保留 `&path:packages/subagent-hub`。本地打包安装按以下步骤操作。
 
 1. 在兼容版的 `packages/subagent-hub` 目录运行 `npm pack --ignore-scripts`。
 2. 在目标 profile 目录安装归档：
 
    ```bash
-   pnpm add /absolute/path/to/dsh-subagent-hub-0.14.0+0.2.tgz
+   pnpm add /absolute/path/to/dsh-subagent-hub-0.14.0+0.4.tgz
    ```
 
 3. 向该 profile 的 `package.json` 中 `dsh.profile.bundles` **追加** `"dsh-subagent-hub"`，保留原有 bundle；重启 DSH 加载插件代码。
 4. 打开 **设置 → 子代理中枢**，添加已有供应商中的模型和角色。需要插件同步官方委派白名单时，开启 **托管官方委派配置** 并保存，再开始一个新会话。
 
-兼容版的 Git 依赖和归档说明见[《安装与升级》兼容版一节](docs/install.md#dsh-030-rc2-兼容版)。npm 与上游 GitHub Release 提供的是上游版本。
+兼容版的 Git 依赖和归档说明见[《安装与升级》DSH 0.3.0-rc.4 兼容版一节](docs/install.md#dsh-030-rc4-兼容版)。npm 与上游 GitHub Release 提供的是上游版本。
 
 ## 配置助手
 
@@ -143,7 +143,7 @@
 
 1. **给便宜路由打标签。** `routes` 把免费或低价模型标成 `tags: [free, fast]`，`note` 写清用途。这段目录会进入主 agent 的 system prompt，主 agent 据此选模型。
 2. **把角色限定在便宜路由上。** 具名 agent 的 `routes` 只列便宜路由。越界的模型在派发前就被拒绝，既省钱，也避免子 agent 顺手用掉贵模型。
-3. **开启托管官方委派配置，并至少配一条路由。** `manageOfficialSettings: true` 加上非空 `routes`，插件才会把 `allowedAgentPresets` 与模型允许列表同步到官方配置。官方 `subagent` 工具是否暴露 `provider`/`model` 取决于当前 DSH 自带预设里的字段（`modelSelection`/`modelDiscovery`；旧版为 `modelSelectionSettings`），插件不会替你臆造这些字段。未开启且没有手动维护对应白名单，或官方工具仍不暴露模型参数时，`subagent` 只能按其原生规则继承模型。Hub Team 入口另按公开能力和当前会话白名单校验。
+3. **配置模型授权。** 设置 `manageOfficialSettings: true` 并配置非空的 `routes`，插件会同步 `allowedAgentPresets` 和模型白名单。关闭托管时可手动维护这些设置。原生工具是否提供 `provider` 和 `model` 取决于当前预设。Hub 会检查默认或继承的路由是否符合全局和角色限制。
 
 ```yaml
 - id: subagent-hub
@@ -173,7 +173,7 @@
 
 `maxConcurrent` 限制同时运行的子 agent 数量，也就是这条用法自带的并发花费闸门；它和官方全局并行容量同时生效。
 
-**按运行时选择工具。** rc.2 使用原生 `subagent` / `subagent_fork`；rc.1 的跨模型 Team 使用 `hub_spawn_teammate`，显式传 Hub 的 `route` 和可选 `role`。详见 [Team 模型路由](docs/team-model-routing.md)。
+**按可用工具委派。** 使用原生 `subagent` 或 `subagent_fork`。如果 Lead 的工具列表里有 `hub_spawn_teammate`，可以传入 Hub 的 `route` 和可选的 `role`。`context` 选择 `fresh` 或 `fork`，两者都使用指定路由。选择 `fork` 还需要当前预设提供 `subagent_fork`。
 
 省下的是**贵模型的 token**，不是全部成本，也有不适用的时候：
 
@@ -195,7 +195,7 @@
 - **官方配置托管默认关闭。** `manageOfficialSettings` 默认为 `false`。开启后同步官方 allowlist；关闭后停止同步，已写入的配置会保留。
 - **rc.1 托管写入的升级保护。** Hub 只维护官方预设里 spawn 委派行（`@deepseek-ai/dsh-tool-subagent` + `provider: spawn`）的 `allowedAgentPresets`。每次成功写入会记录一份 Hub 自己的基线 `cordis.patch.yml.subagent-hub-baseline.json`，首次写入前把 profile patch 备份为 `cordis.patch.yml.backup-<时间戳>-subagent-hub`。DSH 升级后，只有 **Hub 自己写过、且用户没改过** 的预设会整份重接到新版本的官方预设上；用户改过的预设只做增量修补并标记为 foreign，之后不再自动重接。旧版本冻结的坏快照会在下一次同步时自愈：官方预设的激活诊断（`agentPresets.list()` 的 `broken`，只有以 `: never started` 结尾的行）是首选修复信号——被点名的行若不在当前官方预设中就会被删除；`waiting for` 挂起行、仍被官方预设声明的行不会被删除。包解析只作保守辅助：只有运行中安装自己的解析基准能判定，开发符号链接等回退基准一律按不确定处理；无法判定的行只报警、不删除。spawn 行随后恢复为当前官方默认 config + `allowedAgentPresets`，其余行不动。
 - **已有会话保留原工具 schema。** 配置保存即时生效；新增角色或工具参数请在新会话中使用。替换插件代码则需要重启 DSH。
-- **两层白名单可能不同步。** 插件每次调用读当前配置，官方运行层用的是 **会话开始时记录** 的子模型白名单，且不会被插件刷新。改了路由后，已打开的会话仍按旧白名单判断：守卫会拒绝并说明“需要新的顶层会话”，提示里给出两层各自允许的路由。**注意**：在该旧会话下新开的子会话会继承父会话的旧白名单，所以换路由后请开一个新的顶层会话，而不是在旧会话里再派一个子任务。具名角色声明的路由若不在新会话将采用的白名单里，保存后会在设置页与日志里直接列出，不必等到派发失败。
+- **显式选模按当前授权检查。** 每次委派时，Host 都会读取当前白名单。已有会话的下一次委派也会使用更新后的授权。遇到拒绝时，用 `list_subagent_models` 查看当前允许的组合，同时核对 Hub 的路由和角色限制。
 - **Desktop 模型标识需 0.10.3 或更新。** 此版本修正原生 list 插槽的注册字段；组件示意图不等于已在当前 Desktop 窗口完成重载。详见[挂载修复记录](docs/model-badge-acceptance.md)。
 - **模型标识来自请求记录。** `lastUsed` 显示最近请求；不同的 `next` 单独标为下一次选择。尚无请求显示“尚未请求”，记录不可用显示“未确认”。记录不代表调用成功或收费情况，fork 的继承历史也可能包含最近请求。
 - **摘要用模型名称，详情留原始 id。** 标题栏摘要按配置页的方式显示模型目录里的显示名（例如 `Qwen3.8-Flash · Qoder CN`）；目录没有列出该路由时回退为 `provider · id 尾段`。展开详情与总览里的计划路由始终保留精确的 provider 与 model id 作为证据。

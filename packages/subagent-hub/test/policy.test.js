@@ -30,34 +30,34 @@ test('the two layers are compared in both directions', () => {
   assert.deepEqual(inSync.notInSession, [])
   const diverged = compareLayers([pair('p', 'flash'), pair('q', 'pro')], [pair('p', 'flash'), pair('r', 'old')])
   assert.equal(diverged.inSync, false)
-  assert.deepEqual(diverged.notInSession, [pair('q', 'pro')], 'configured but not captured: a new Session is required')
-  assert.deepEqual(diverged.notInConfig, [pair('r', 'old')], 'captured but no longer configured: still enforced here')
+  assert.deepEqual(diverged.notInSession, [pair('q', 'pro')], 'configured in the Hub but unavailable for explicit selection')
+  assert.deepEqual(diverged.notInConfig, [pair('r', 'old')], 'authorized by the Host but excluded by the Hub')
 })
 
-test('a Session without a captured allowlist has nothing to compare', () => {
+test('no policy notice is emitted without a comparable Host list', () => {
   const layers = compareLayers([pair('p', 'flash')], undefined)
   assert.deepEqual(layers.session, [])
-  assert.equal(sessionPolicyNotice(layers), '', 'no snapshot means no warning, not a false mismatch')
+  assert.equal(sessionPolicyNotice(layers), '')
 })
 
-test('the notice names both layers, lists their routes, and asks for a new Session', () => {
+test('the notice distinguishes explicit Host authorization from Hub and role restrictions', () => {
   const notice = sessionPolicyNotice(compareLayers(
     [pair('p', 'flash'), pair('q', 'pro')],
     [pair('p', 'flash'), pair('r', 'old')],
   ))
-  assert.match(notice, /Session model allowlist \(layer 2\/2\)/)
-  assert.match(notice, /captured its child model allowlist when it started: provider="p" model="flash", provider="r" model="old"/)
-  assert.match(notice, /also allows provider="q" model="pro"/)
-  assert.match(notice, /only from a new top-level Session/)
-  assert.match(notice, /still allows provider="r" model="old"/)
-  assert.match(notice, /only a new top-level Session captures the current list/)
+  assert.match(notice, /Host model allowlist \(layer 2\/2\)/)
+  assert.match(notice, /currently permits explicit selection of provider="p" model="flash", provider="r" model="old"/)
+  assert.doesNotMatch(notice, /provider="q" model="pro"/)
+  assert.match(notice, /also permitted by the Hub and the assigned role/)
+  assert.match(notice, /Check list_subagent_models for changes/)
+  assert.doesNotMatch(notice, /captured|new.*Session/)
 })
 
-test('an agreeing Session adds no prompt text', () => {
+test('matching Host and Hub routes add no prompt text', () => {
   assert.equal(sessionPolicyNotice(compareLayers([pair('p', 'flash')], [pair('p', 'flash')])), '')
 })
 
-test('named agents whose declared routes cannot be captured are reported with both lists', () => {
+test('named agents outside the Host allowlist are reported with both lists', () => {
   const catalog = buildCatalog({
     routes: [
       { id: 'flash', provider: 'p', model: 'flash' },
@@ -69,13 +69,15 @@ test('named agents whose declared routes cannot be captured are reported with bo
     ],
   })
   const problems = presetRouteProblems(catalog, [pair('p', 'flash')])
-  assert.equal(problems.length, 1, 'an agent without declared routes can still use any captured route')
+  assert.equal(problems.length, 1, 'an agent without declared routes adds no role restriction')
   assert.equal(problems[0].presetId, 'hub-agent-reviewer')
   assert.deepEqual(problems[0].missing, ['pro'])
   assert.deepEqual(problems[0].outside, ['provider="q" model="pro"'])
   assert.match(problems[0].text, /named agent "reviewer" \(hub-agent-reviewer\) declares route provider="q" model="pro"/)
-  assert.match(problems[0].text, /capture \(provider="p" model="flash"\)/)
-  assert.match(problems[0].text, /start a new Session/)
+  assert.deepEqual(problems[0].allowed, ['provider="p" model="flash"'])
+  assert.match(problems[0].text, /outside the Host allowlist \(provider="p" model="flash"\)/)
+  assert.match(problems[0].text, /Enable manageOfficialSettings, or add it to the official subagent model allowlist before delegating/)
+  assert.doesNotMatch(problems[0].text, /new.*Session/)
   assert.deepEqual(presetRouteProblems(catalog, []), [], 'an unknown allowlist is not an empty one')
   assert.deepEqual(presetRouteProblems(catalog, [pair('p', 'flash'), pair('q', 'pro')]), [])
 })

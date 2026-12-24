@@ -46,7 +46,8 @@ test('explicit route outside the named agent routes is rejected with both lists'
 
 test('an inherited parent route outside the named agent routes is rejected too', () => {
   const reason = verdict({ agent_preset: 'hub-agent-reviewer' }, parent('p', 'pro'))
-  assert.match(reason, /would inherit the parent route provider="p" model="pro"/)
+  assert.match(reason, /would use the default or inherited route provider="p" model="pro"/)
+  assert.match(reason, /named-agent route limit/)
   assert.match(reason, /Pass `provider` and `model` together/)
 })
 
@@ -85,33 +86,34 @@ test('effective route prefers explicit arguments, then the parent request header
   assert.equal(effectiveRoute({}, undefined), undefined)
 })
 
-// ── two layers ───────────────────────────────────────────────────────────────────────────────
-// The live configuration is read on every call, but the official runtime captured an allowlist
-// into each Session at start. A refusal must name the layer that refused and list its routes.
-
+// The Host's live allowlist applies to explicit choices. The Hub also checks inheritance.
 const selecting = { properties: { provider: {}, model: {} } }
-const session = (allowed) => creationRouteVerdict({
-  toolName: 'subagent', arguments: { provider: 'p', model: 'flash' }, parent: parent('p', 'flash'),
+const explicit = (allowed, model = 'flash') => creationRouteVerdict({
+  toolName: 'subagent', arguments: { provider: 'p', model }, parent: parent('p', 'flash'),
   catalog, parameters: selecting, sessionPolicy: allowed,
 })
 
-test('a Session snapshot that lacks a newly configured route is refused by the session layer', () => {
-  const reason = session([{ provider: 'q', model: 'pro' }])
+test('the Host can refuse an explicit choice that the Hub allows', () => {
+  const reason = explicit([{ provider: 'q', model: 'pro' }])
   assert.ok(reason.startsWith(GUARD_PREFIX), reason)
-  assert.match(reason, /refused by the Session model allowlist \(layer 2\/2\), captured when this Session started/)
+  assert.match(reason, /refused by the Host model allowlist \(layer 2\/2\)/)
   assert.match(reason, /provider="q" model="pro"/, 'the layer lists the routes it actually allows')
   assert.match(reason, /The call subagent would use provider="p" model="flash"/)
-  assert.match(reason, /Hub route configuration \(layer 1\/2\) allows this route/)
-  assert.match(reason, /new top-level Session/)
-  assert.doesNotMatch(reason, /outside the configured child routes/)
+  assert.match(reason, /No child was started\. Check list_subagent_models before retrying/)
+  assert.doesNotMatch(reason, /layer 1\/2|new.*Session|outside the configured child routes/)
 })
 
-test('a snapshot missing several configured routes names what only a new Session can use', () => {
-  const reason = session([{ provider: 'q', model: 'pro' }])
-  assert.match(reason, /additionally allows provider="p" model="flash", provider="p" model="pro", which only a new Session can use/)
+test('each configured route missing from the Host list requires its own exact authorization', () => {
+  const allowed = [{ provider: 'q', model: 'pro' }, { provider: 'p', model: 'other' }]
+  for (const model of ['flash', 'pro']) {
+    const reason = explicit(allowed, model)
+    assert.match(reason, /Host model allowlist .*which allows provider="q" model="pro", provider="p" model="other"/)
+    assert.ok(reason.includes(`The call subagent would use provider="p" model="${model}"`))
+    assert.equal(explicit([...allowed, { provider: 'p', model }], model), undefined)
+  }
 })
 
-test('a route the Session still captures but the configuration dropped is refused by the config layer', () => {
+test('a Host-authorized route that the Hub dropped is refused by the config layer', () => {
   const reason = creationRouteVerdict({
     toolName: 'subagent', arguments: { provider: 'z', model: 'old' }, parent: parent('z', 'old'),
     catalog, parameters: selecting, sessionPolicy: [{ provider: 'z', model: 'old' }],
@@ -122,20 +124,24 @@ test('a route the Session still captures but the configuration dropped is refuse
   assert.doesNotMatch(reason, /layer 2\/2/)
 })
 
-test('an agreeing snapshot changes nothing and a missing snapshot is not an empty one', () => {
-  assert.equal(session([{ provider: 'p', model: 'flash' }]), undefined)
-  assert.equal(session([{ provider: 'p', model: 'flash' }, { provider: 'q', model: 'pro' }]), undefined)
-  assert.equal(session(undefined), undefined, 'no captured allowlist means the configuration alone decides')
-  assert.equal(session([]), undefined, 'an unreadable projection must not refuse a valid route')
+test('the pure guard accepts matching routes and checks the Hub alone without a supplied policy', () => {
+  assert.equal(explicit([{ provider: 'p', model: 'flash' }]), undefined)
+  assert.equal(explicit([{ provider: 'p', model: 'flash' }, { provider: 'q', model: 'pro' }]), undefined)
+  assert.equal(explicit(undefined), undefined)
+  assert.equal(explicit([]), undefined)
+  assert.match(explicit(undefined, 'old'), /Hub route configuration \(layer 1\/2\)/)
 })
 
-test('an inherited route captured by the Session still passes without provider/model inputs', () => {
-  const reason = creationRouteVerdict({
+test('model-less fork checks the inherited pair against the Hub and gives usable guidance', () => {
+  const fork = {
     toolName: 'subagent_fork', arguments: {}, parent: parent('p', 'pro'), catalog,
-    parameters: { properties: { prompt: {} } }, sessionPolicy: [{ provider: 'p', model: 'flash' }],
-  })
-  assert.match(reason, /Session model allowlist \(layer 2\/2\)/)
-  assert.match(reason, /The call subagent_fork would use provider="p" model="pro"/, 'the inherited route is reported as the call route')
-  assert.match(reason, /allows this route, but this Session keeps the older list/)
-  assert.match(reason, /no provider\/model selector/, 'a model-less tool keeps its own guidance')
+    parameters: { properties: { prompt: {} } },
+  }
+  assert.equal(creationRouteVerdict(fork), undefined)
+  const reason = creationRouteVerdict({ ...fork, parent: parent('q', 'pro') })
+  assert.match(reason, /Hub route configuration \(layer 1\/2\), which allows provider="p" model="flash", provider="p" model="pro"/)
+  assert.match(reason, /The call subagent_fork would use provider="q" model="pro"/)
+  assert.match(reason, /no provider\/model selector and inherits the parent model/)
+  assert.match(reason, /select an allowed parent model first/)
+  assert.doesNotMatch(reason, /layer 2\/2|new.*Session/)
 })
